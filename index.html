@@ -661,19 +661,19 @@ async function songSrc(t) {          // 기억한 폴더의 곡은 틀 때마다
   return lastSongUrl = URL.createObjectURL(f);
 }
 const st = {i: -1, playing: false, token: 0, endAt: 0, base: 1, lock: null, loaded: -1, marks: [], startAt: null, seekAt: 0, seekNext: 0};
-// 듣던 자리: 회, 곡 순서, 몇 번째, 몇 초. 다시 열면 그 자리에서 이어 듣는다(12시간 안, 같은 회일 때)
+// 듣던 자리: 회, 곡 순서, 몇 번째, 몇 초. 채널마다 따로. 다시 열거나 채널을 돌아오면 그 자리에서 이어 듣는다(12시간 안, 같은 회일 때)
 const SPOT_KEEP = 12 * 3600000;
 let resumed = false, spotSaved = 0;
 function saveSpot() {
   if (st.i < 0 || !EP || !prog.length) return;
   spotSaved = Date.now();
   const at = st.loaded === st.i ? Math.floor(audio.currentTime || 0) : 0;
-  store.set('spot', JSON.stringify({ch: CH, date: EP.date, len: $('len').value, tempo: $('tempo').value, i: st.i, at, when: Date.now(),
+  store.set('spot-' + CH, JSON.stringify({ch: CH, date: EP.date, len: $('len').value, tempo: $('tempo').value, i: st.i, at, when: Date.now(),
     items: prog.map(x => x.kind === 'talk' ? ['t', x.key] : ['s', x.t.sample ? '#' + x.t.file : x.t.key, x.mood, x.step ?? null, x.last ? 1 : 0])}));
 }
-const clearSpot = () => store.set('spot', '');
+const clearSpot = () => store.set('spot-' + CH, '');
 function spotProgram() {      // 남긴 순서를 지금 곡들로 되살림. 곡 하나라도 없으면 null
-  let sp; try { sp = JSON.parse(store.get('spot') || 'null'); } catch (e) { return null; }
+  let sp; try { sp = JSON.parse(store.get('spot-' + CH) || store.get('spot') || 'null'); } catch (e) { return null; }   // 'spot': 채널마다 나누기 전
   if (!sp || sp.ch !== CH || !EP || sp.date !== EP.date || Date.now() - sp.when > SPOT_KEEP || !(sp.i >= 0 && sp.i < sp.items.length)) return null;
   const byKey = new Map(mine.map(t => [t.key, t])), p = [];
   let n = 0;
@@ -1219,8 +1219,9 @@ async function loadChannel() {
 }
 document.querySelectorAll('.bandsw button').forEach(b => b.addEventListener('click', () => {
   if (b.dataset.ch === CH) return;
-  if (st.i >= 0) finish('채널을 바꿨어요. 재생을 누르면 처음부터 시작해요.');
+  if (st.i >= 0) { saveSpot(); finish('채널을 바꿨어요.', true); }   // 듣던 자리는 이 채널에 남겨 둔다
   CH = b.dataset.ch; store.set('channel', CH);
+  resumed = false; dropStart();
   loadChannel();
 }));
 loadChannel();
