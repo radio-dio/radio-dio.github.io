@@ -143,7 +143,9 @@ select,input[type=number],input[type=password]{background:#0f1527;border:1px sol
 .btn:disabled{opacity:.5}
 .range{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}
 .range input{width:5.5em}
-.picks{display:flex;flex-wrap:wrap;gap:10px}
+.picks{display:flex;flex-wrap:nowrap;gap:8px}
+.picks .btn{flex:1 1 0;min-width:0;padding:0 6px;white-space:nowrap;font-size:14px}
+.btn:disabled{opacity:.4}
 #makeBar{height:5px;background:#26314f;border-radius:3px;overflow:hidden;margin-top:12px}
 #makeFill{height:100%;width:0;background:var(--rose);transition:width .4s}
 table{width:100%;border-collapse:collapse;font-size:15px}
@@ -205,8 +207,8 @@ td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
   <p class="small" id="totalNote"></p>
   <input type="file" id="files" accept="audio/*,.mp3,.m4a,.flac,.ogg,.wav" multiple hidden>
   <input type="file" id="dir" webkitdirectory multiple hidden>
-  <div class="picks"><button class="btn fill" id="reopen" hidden>폴더 다시 열기</button><button class="btn fill" id="pickDir">음악 폴더 고르기</button><button class="btn" id="pick">곡 골라서 넣기</button></div>
-  <p class="small" id="pickState">음악 폴더를 한 번 고르면 기억해 둡니다. 곡마다 빠르기와 길이도 한 번만 재요.</p>
+  <div class="picks"><button class="btn" id="reopen" disabled>폴더 다시 열기</button><button class="btn fill" id="pickDir">폴더 선택</button><button class="btn" id="pick">곡 선택</button></div>
+  <p class="small" id="pickState">「폴더 선택」으로 음악 폴더를 한 번 고르면 기억해 둡니다. 곡마다 빠르기와 길이도 한 번만 재요. 「폴더 다시 열기」는 폴더를 다시 훑어 새 곡을 더합니다.</p>
 </section>
 
 <section class="panel" id="p-voice" hidden aria-label="목소리">
@@ -572,7 +574,8 @@ const TEMPO = {fast:'빠른 템포', mid:'미드 템포', slow:'느린 템포'};
 function renderSummary() {
   const tSec = talkSec(), total = tSec + info.songSec, m = Math.round(total / 60), want = +$('len').value, mode = $('tempo').value;
   $('sub').textContent = `${dayLabel(EP.date)} · ${EP.corner} · ${m} min`;
-  $('totalNote').textContent = info.sample && !mine.length ? '지금은 1분짜리 견본 연주곡뿐이라 짧아요. 음악 폴더를 고르면 방송 길이에 맞춰 곡 수를 정합니다.'
+  $('totalNote').textContent = waitNote && !mine.length ? '음악 폴더 허용을 기다리는 중이라 지금은 견본 곡으로 짜여 있어요. 허용하면 폴더의 곡으로 다시 짭니다.'
+    : info.sample && !mine.length ? '지금은 1분짜리 견본 연주곡뿐이라 짧아요. 음악 폴더를 고르면 방송 길이에 맞춰 곡 수를 정합니다.'
     : info.sample ? `${TEMPO[mode]} 곡이 모자라 견본 연주곡으로 채웠어요. 곡이 더 있는 폴더를 고르면 바뀝니다.`
     : m < want - 5 ? `곡이 모자라 ${want}분을 채우지 못했어요(약 ${m}분). 곡이 더 있는 폴더를 고르면 늘어납니다.`
     : CH === 'drive' ? `${TEMPO[mode]} ${info.main}곡이 장면 사이사이 이어지는 약 ${m}분입니다.`
@@ -839,8 +842,13 @@ const loadTempo = () => { $('tempo').value = store.get('tempo-' + CH) || (CH ===
 
 /* ---------- 폰 음악: 고른 폴더와 곡마다 잰 값을 기억한다 ---------- */
 const AUDIO = /\.(mp3|m4a|aac|flac|ogg|opus|wav)$/i;
-const LIMIT = 60;                     // 기억하지 못하는 방법(예전 폴더 고르기·곡 골라 넣기)일 때만
-let dir = null, dirPerm = 'none', pendingBuild = false, measuring = 0;
+const LIMIT = 60;                     // 기억하지 못하는 방법(예전 폴더 고르기·곡 선택)일 때만
+let dir = null, dirPerm = 'none', pendingBuild = false, measuring = 0, waitNote = '';
+const pickButtons = () => {
+  const wait = !!dir && dirPerm !== 'granted';
+  $('reopen').disabled = !dir;
+  $('reopen').classList.toggle('fill', wait); $('pickDir').classList.toggle('fill', !wait);
+};
 const KEEP = ['title', 'artist', 'bpm', 'rmsDb', 'density', 'dur', 'err', 'size', 'mtime'];
 const slim = o => Object.fromEntries(KEEP.filter(k => o[k] !== undefined).map(k => [k, o[k]]));
 
@@ -852,7 +860,8 @@ $('pickDir').addEventListener('click', async () => {
   if (window.showDirectoryPicker) {
     try {
       const h = await window.showDirectoryPicker({id: 'music', mode: 'read', startIn: 'music'});
-      dir = h; dirPerm = 'granted'; $('reopen').hidden = true;
+      dir = h; dirPerm = 'granted'; waitNote = ''; pickButtons();
+      try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
       await idbS('meta', 'readwrite', q => q.put(h, 'dir'));
       return scanDir();
     } catch (err) {
@@ -866,8 +875,9 @@ $('pickDir').addEventListener('click', async () => {
 async function reopenDir() {
   if (!dir) return false;
   try { dirPerm = await dir.requestPermission({mode: 'read'}); } catch (e) { dirPerm = 'denied'; }
-  if (dirPerm === 'granted') { $('reopen').hidden = true; await scanDir(); return true; }
-  $('pickState').textContent = '음악 폴더를 열지 못했어요. 「음악 폴더 고르기」로 다시 골라 주세요.';
+  pickButtons();
+  if (dirPerm === 'granted') { waitNote = ''; await scanDir(); return true; }
+  $('pickState').textContent = '음악 폴더를 열지 못했어요. 「폴더 선택」으로 다시 골라 주세요.';
   return false;
 }
 async function walk(d, base, out, depth) {
@@ -899,7 +909,7 @@ async function useFiles(list, persistent, folderName) {
     const key = it.path;
     const t = {...nameOf(it.file ? it.file.name : it.path.split('/').pop()), key, fh: it.fh || null, f: it.fh ? null : it.file};
     if (!it.fh) t.url = URL.createObjectURL(it.file);
-    const saved = savedAll.get(key);
+    const saved = savedAll.get(key) || (it.fh && nearPath(savedAll, key));
     // 기억한 폴더의 곡은 경로로 찾는다(바뀐 파일은 틀 때 알아채고 다시 잰다). 직접 고른 곡은 크기·날짜까지 같아야 한다
     const ok = saved && (it.fh || (saved.size === it.file.size && saved.mtime === it.file.lastModified));
     if (ok) { const {old, ...v} = saved; Object.assign(t, v); if (old) moved.push([old, t]); } else todo.push(t);
@@ -909,8 +919,8 @@ async function useFiles(list, persistent, folderName) {
   for (let i = todo.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [todo[i], todo[j]] = [todo[j], todo[i]]; }   // 여러 가수·앨범이 고루 먼저 잡히게
   build();
   if (had) standbyScreen();
-  const head = (folderName ? `「${folderName}」 폴더 · ` : '') + `곡 ${mine.length}개`;
-  $('pickState').textContent = head + (todo.length ? ` · 새 곡 ${todo.length}개를 재는 중…` : ' · 모두 재 두었어요.');
+  const head = (folderName ? `「${folderName}」 폴더 · ` : '') + `곡 ${mine.length.toLocaleString('en-US')}개`;
+  $('pickState').textContent = head + (todo.length ? ` · 잰 곡 ${(mine.length - todo.length).toLocaleString('en-US')}개, 새 곡 ${todo.length.toLocaleString('en-US')}개를 재는 중…` : ' · 모두 재 두었어요.');
   if (todo.length) measure(todo, head, persistent); else measuring++;   // 잴 곡이 없으면 앞서 재던 것만 멈춤
 }
 async function savedTracks() {
@@ -932,12 +942,26 @@ async function savedTracks() {
 }
 // 방송 하나를 채울 만큼 쟀는지(견본 곡 없이, 길이가 3분 안쪽으로 맞음)
 const showReady = () => EP && info && !info.sample && prog.length && Math.abs(talkSec() + info.songSec - +$('len').value * 60) < 180;
+// 고른 폴더가 바뀌어 경로 앞부분이 달라졌을 때: 경로 끝이 같은 잰 값(가장 길게 겹치는 것)
+let byName = null, byNameOf = null;
+function nearPath(saved, path) {
+  if (byNameOf !== saved) {
+    byNameOf = saved; byName = new Map();
+    for (const [k, v] of saved) { const b = k.split('/').pop(); if (!byName.has(b)) byName.set(b, []); byName.get(b).push([k, v]); }
+  }
+  let best = null;
+  for (const [k, v] of byName.get(path.split('/').pop()) || []) {
+    if (!(k.endsWith('/' + path) || path.endsWith('/' + k))) continue;
+    if (!best || Math.min(k.length, path.length) > best[0]) best = [Math.min(k.length, path.length), k, v];
+  }
+  return best ? {...best[2], old: best[2].old || best[1]} : null;
+}
 // 예전 열쇠로 저장된 잰 값을 경로 열쇠로 옮긴다(뒤에서 한 번에)
 async function moveKeys(pairs) {
   const d = await db; if (!d) return;
   try {
     const os = d.transaction('tracks', 'readwrite').objectStore('tracks');
-    pairs.forEach(([old, t]) => { os.put(slim(t), t.key); os.delete(old); });
+    pairs.forEach(([old, t]) => { os.put(slim(t), t.key); if (/\|\d+\|\d+$/.test(old)) os.delete(old); });   // 예전 꼴 열쇠만 지움
   } catch (e) {}
 }
 // 한 곡 재기: 빠르기를 재는 1분만 풀어 잰다
@@ -956,9 +980,11 @@ async function measure(todo, head, persistent) {
   const run = ++measuring;
   let ready = false, done = 0, next = 0;
   const t0 = Date.now();
+  const before = mine.length - todo.length;          // 앞서 재 둔 곡
   const show = () => {
     const eta = done >= 6 ? Math.ceil((Date.now() - t0) / done * (todo.length - done) / 60000) : 0;
-    $('pickState').textContent = `${head} · ` + (ready ? `오늘 방송은 준비됐어요. 나머지 곡은 뒤에서 재는 중 ${done}/${todo.length}` : `새 곡 재는 중 ${done}/${todo.length}`) +
+    const n = `${(before + done).toLocaleString('en-US')}/${mine.length.toLocaleString('en-US')}`;
+    $('pickState').textContent = `${head} · ` + (ready ? `오늘 방송은 준비됐어요. 나머지 곡은 뒤에서 재는 중, 잰 곡 ${n}` : `곡 재는 중, 잰 곡 ${n}`) +
       (eta > 1 ? ` (약 ${eta}분 남음)` : '');
   };
   const one = t => measureOne(t);
@@ -986,9 +1012,12 @@ async function measure(todo, head, persistent) {
   dir = await idbS('meta', 'readonly', q => q.get('dir'));
   if (!dir) return;
   try { dirPerm = await dir.queryPermission({mode: 'read'}); } catch (e) { dirPerm = 'prompt'; }
+  pickButtons();
   if (dirPerm === 'granted') return scanDir();
-  $('reopen').hidden = false;
-  $('pickState').textContent = `「${dir.name}」 폴더를 기억하고 있어요. 재생이나 「폴더 다시 열기」를 누르면 허용을 한 번 묻고 이어서 씁니다.`;
+  const n = (await savedTracks()).size;
+  waitNote = `「${dir.name}」 폴더를 기억하고 있어요${n ? '(잰 곡은 그대로)' : ''}. 크롬이 폴더 허용을 다시 물어서, 허용하기 전에는 견본 곡만 보여요. 재생이나 「폴더 다시 열기」를 누르면 허용을 한 번 묻고 그 곡들로 다시 짭니다.`;
+  $('pickState').textContent = waitNote;
+  if (EP && prog.length) renderSummary();
 })();
 
 function nameOf(fn) {
