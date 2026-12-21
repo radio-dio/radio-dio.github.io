@@ -560,6 +560,19 @@ function choose() {
 function build() {
   if (!EP) return;
   if (st.i >= 0 || st.startAt != null) { pendingBuild = true; return; }   // 방송 중이거나 시작 자리를 골라 두었으면 끝난 뒤에 다시 짬
+  const r = !resumed && spotProgram();
+  if (r) {                                              // 지난번 순서 그대로, 듣던 자리에서
+    resumed = true; prog = r.p;
+    if ([...$('len').options].some(o => o.value === r.sp.len)) $('len').value = r.sp.len;
+    if ([...$('tempo').options].some(o => o.value === r.sp.tempo)) $('tempo').value = r.sp.tempo;
+    window.syncSeg && syncSeg();
+    const so = prog.filter(x => x.kind === 'song');
+    info = {main: so.filter(x => x.mood !== 'slow').length, slow: so.filter(x => x.mood === 'slow').length, songSec: sum(so.map(x => x.t)), sample: so.some(x => x.t.sample)};
+    attachVoices();
+    st.startAt = r.sp.i; st.seekAt = r.sp.at || 0;
+    renderAll(); resumeScreen();
+    return;
+  }
   const {m, s} = choose(), keys = talkKeys(), G = keys.length;
   const base = Math.floor(m.length / G), extra = m.length % G;
   prog = [];
@@ -647,7 +660,37 @@ async function songSrc(t) {          // 기억한 폴더의 곡은 틀 때마다
   if (lastSongUrl) URL.revokeObjectURL(lastSongUrl);
   return lastSongUrl = URL.createObjectURL(f);
 }
-const st = {i: -1, playing: false, token: 0, endAt: 0, base: 1, lock: null, loaded: -1, marks: [], startAt: null};
+const st = {i: -1, playing: false, token: 0, endAt: 0, base: 1, lock: null, loaded: -1, marks: [], startAt: null, seekAt: 0, seekNext: 0};
+// 듣던 자리: 회, 곡 순서, 몇 번째, 몇 초. 다시 열면 그 자리에서 이어 듣는다(12시간 안, 같은 회일 때)
+const SPOT_KEEP = 12 * 3600000;
+let resumed = false, spotSaved = 0;
+function saveSpot() {
+  if (st.i < 0 || !EP || !prog.length) return;
+  spotSaved = Date.now();
+  const at = st.loaded === st.i ? Math.floor(audio.currentTime || 0) : 0;
+  store.set('spot', JSON.stringify({ch: CH, date: EP.date, len: $('len').value, tempo: $('tempo').value, i: st.i, at, when: Date.now(),
+    items: prog.map(x => x.kind === 'talk' ? ['t', x.key] : ['s', x.t.sample ? '#' + x.t.file : x.t.key, x.mood, x.step ?? null, x.last ? 1 : 0])}));
+}
+const clearSpot = () => store.set('spot', '');
+function spotProgram() {      // 남긴 순서를 지금 곡들로 되살림. 곡 하나라도 없으면 null
+  let sp; try { sp = JSON.parse(store.get('spot') || 'null'); } catch (e) { return null; }
+  if (!sp || sp.ch !== CH || !EP || sp.date !== EP.date || Date.now() - sp.when > SPOT_KEEP || !(sp.i >= 0 && sp.i < sp.items.length)) return null;
+  const byKey = new Map(mine.map(t => [t.key, t])), p = [];
+  let n = 0;
+  for (const [k, key, mood, step, last] of sp.items) {
+    if (k === 't') { if (!TALK[key]) return null; p.push({kind: 'talk', key, ...TALK[key]}); continue; }
+    const t = String(key).startsWith('#') ? SAMPLE.find(x => x.file === key.slice(1)) : byKey.get(key);
+    if (!t || (!t.sample && !t.fh && !t.url)) return null;
+    const x = {kind: 'song', t, mood, n: ++n}; if (step != null) x.step = step; if (last) x.last = true; p.push(x);
+  }
+  return {p, sp};
+}
+function resumeScreen() {
+  const x = prog[st.startAt]; if (!x) return;
+  if (x.kind === 'talk') showTalk(x, 'Resume · ' + x.stop); else { showSong(x); $('nowLabel').textContent = `Resume · Track ${x.n}`; }
+  $('state').textContent = '재생을 누르면 듣던 자리에서 이어 들어요' + (st.seekAt ? ` (${mmss(st.seekAt)}부터)` : '') + '.';
+  renderNeedle();
+}
 
 function setPlayIcon() {
   $('playIcon').setAttribute('d', st.playing ? 'M6 4.5h4v15H6zM14 4.5h4v15h-4z' : 'M7 4.5v15l12.5-7.5z');
@@ -681,6 +724,7 @@ function go(i) {
   st.token++; audio.pause();
   st.i = i; st.loaded = -1;
   moveNeedle(i);
+  if (i < prog.length) saveSpot();
   if (i >= prog.length) return finish('방송이 끝났어요. 잘 자요.');
   const x = prog[i], tok = st.token;
   if (x.kind === 'talk') {
@@ -699,6 +743,7 @@ function go(i) {
 }
 function playSrc(src, vol, meta) {
   audio.src = src; st.loaded = st.i;
+  if (st.seekNext) { const t = st.seekNext; st.seekNext = 0; audio.addEventListener('loadedmetadata', () => { try { audio.currentTime = Math.max(0, Math.min(t, (audio.duration || t + 2) - 2)); } catch (e) {} }, {once: true}); }
   audio.volume = Math.max(0, Math.min(1, vol * timerGain()));
   audio.play().catch(() => { $('state').textContent = '소리를 틀지 못했어요. 재생 단추를 한 번 더 눌러 주세요.'; st.playing = false; setPlayIcon(); });
   if ('mediaSession' in navigator) { try { navigator.mediaSession.metadata = new MediaMetadata({...meta, album: 'RADIODIO'}); } catch (e) {} }
@@ -717,6 +762,7 @@ function showSong(x) {
 function gainOf(t) { return Math.max(0.2, Math.min(1, Math.pow(10, (-21 - (t.rmsDb ?? -21)) / 20))); }
 
 audio.addEventListener('timeupdate', () => {
+  if (st.playing && Date.now() - spotSaved > 5000) saveSpot();
   const d = audio.duration || 0, c = audio.currentTime, x = prog[st.i];
   if (!x || st.loaded !== st.i) return;
   if (x.kind === 'talk') { if (d) mark(c / d); audio.volume = Math.max(0, Math.min(1, timerGain())); return; }
@@ -730,7 +776,7 @@ audio.addEventListener('ended', () => { if (st.playing) go(st.i + 1); });
 function timerGain() {
   if (!st.endAt) return 1;
   const left = (st.endAt - Date.now()) / 1000;
-  if (left <= 0) { finish('타이머가 끝났어요. 잘 자요.'); return 0; }
+  if (left <= 0) { finish('타이머가 끝났어요. 잘 자요.', true); return 0; }
   return Math.min(1, left / 30);
 }
 $('timer').addEventListener('change', () => {
@@ -738,9 +784,12 @@ $('timer').addEventListener('change', () => {
   st.endAt = m ? Date.now() + m * 60000 : 0;
   $('state').textContent = m ? `${m}분 뒤에 소리를 줄이며 멈춰요.` : '잠들기 타이머를 껐어요.';
 });
-setInterval(() => { if (st.playing && st.endAt && Date.now() >= st.endAt) finish('타이머가 끝났어요. 잘 자요.'); }, 1000);
+setInterval(() => { if (st.playing && st.endAt && Date.now() >= st.endAt) finish('타이머가 끝났어요. 잘 자요.', true); }, 1000);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveSpot(); });
+window.addEventListener('pagehide', () => saveSpot());
 
-function finish(msg) {
+function finish(msg, keepSpot) {
+  if (!keepSpot) clearSpot();                     // 끝났거나 바꿨으면 이어 들을 자리는 없음
   st.token++; st.playing = false; audio.pause();
   setPlayIcon(); $('nowLabel').textContent = msg; $('state').textContent = msg;
   st.i = -1; st.endAt = 0; $('timer').value = '0';
@@ -756,12 +805,13 @@ $('play').addEventListener('click', async () => {
   if (!EP) return;
   if (st.playing) {
     st.playing = false; st.token++; audio.pause(); setPlayIcon();
+    saveSpot();
     $('state').textContent = '잠시 멈췄어요.';
     return;
   }
   if (dir && dirPerm !== 'granted') {               // 기억한 폴더: 허용을 한 번 묻고 이어서 씀
     $('state').textContent = '음악 폴더를 여는 중…';
-    await reopenDir();
+    await reopenDir(true);
   }
   if (st.i < 0 && !attachVoices() && storeOK === false) {   // 저장이 안 되는 폰: 저절로 만들면 열 때마다 한도를 씀
     window.openPanel && openPanel('p-voice');
@@ -777,7 +827,7 @@ $('play').addEventListener('click', async () => {
   st.playing = true; setPlayIcon();
   const m = +$('timer').value; if (m && !st.endAt) st.endAt = Date.now() + m * 60000;
   $('state').textContent = '재생 중이에요. 화면을 꺼도 이어집니다.';
-  if (st.i < 0) { const at = st.startAt ?? 0; st.startAt = null; return go(at); }
+  if (st.i < 0) { const at = st.startAt ?? 0; st.startAt = null; st.seekNext = st.seekAt; st.seekAt = 0; return go(at); }
   if (st.loaded === st.i) audio.play().catch(() => {}); else go(st.i);
 });
 $('next').addEventListener('click', () => {
@@ -787,6 +837,7 @@ $('next').addEventListener('click', () => {
 // 다이얼: 바늘을 끌거나 이름을 눌러 앞뒤로 옮긴다
 // 시작 전에 골라 둔 자리를 지우고, 화면도 처음으로
 function dropStart() {
+  st.seekAt = 0;
   if (st.startAt == null) return false;
   st.startAt = null; return true;
 }
@@ -799,7 +850,7 @@ function jumpTo(i) {
   if (!prog.length) return;
   i = Math.max(0, Math.min(prog.length - 1, i));
   if (st.i < 0) {                                   // 시작 전: 그 자리에서 시작하게 해 둔다
-    st.startAt = i || null;
+    st.startAt = i || null; st.seekAt = 0;
     if (st.startAt == null && pendingBuild) { pendingBuild = false; build(); }
     renderNeedle();
     const x = prog[i];
@@ -872,7 +923,7 @@ const loadTempo = () => { $('tempo').value = store.get('tempo-' + CH) || (CH ===
   if (k === 'len' && saved) { $(k).value = saved; if (!$(k).value) $(k).value = '30'; }
   $(k).addEventListener('change', () => {
     store.set(skey(k), $(k).value);
-    const had = dropStart();
+    const had = dropStart(); clearSpot();
     if (st.i >= 0) finish('구성을 바꿨어요. 재생을 누르면 처음부터 시작해요.');
     build();
     if (had) standbyScreen();
@@ -895,7 +946,7 @@ const slim = o => Object.fromEntries(KEEP.filter(k => o[k] !== undefined).map(k 
 $('pick').addEventListener('click', () => $('files').click());
 $('files').addEventListener('change', e => useFiles([...e.target.files].map(f => ({path: f.name, file: f})), false));
 $('dir').addEventListener('change', e => useFiles([...e.target.files].filter(f => AUDIO.test(f.name)).map(f => ({path: f.webkitRelativePath || f.name, file: f})), false));
-$('reopen').addEventListener('click', () => reopenDir());
+$('reopen').addEventListener('click', () => reopenDir(false));
 $('pickDir').addEventListener('click', async () => {
   if (window.showDirectoryPicker) {
     try {
@@ -912,18 +963,35 @@ $('pickDir').addEventListener('click', async () => {
   $('dir').click();
 });
 
-async function reopenDir() {
+// 폴더의 곡 목록(경로와 파일 핸들)을 남겨 두고, 다시 열 때는 이것으로 바로 방송을 짠다
+let libLoaded = false;
+const saveLib = found => idbS('meta', 'readwrite', q => q.put({name: dir.name, items: found.map(f => [f.path, f.fh])}, 'lib'));
+// 뒤에서 다시 훑기: 새 곡은 더하고 지운 곡은 빼되, 방송은 멈추지 않는다(순서는 방송이 끝난 뒤에 다시 짬)
+async function rescan(loud) {
+  if (!dir || dirPerm !== 'granted') return;
+  if (loud) $('pickState').textContent = `「${dir.name}」 폴더에서 곡을 찾는 중…`;
+  const found = [];
+  try { await walk(dir, '', found, 0, !loud); } catch (e) { if (loud) $('pickState').textContent = '음악 폴더를 읽지 못했어요. 다시 골라 주세요.'; return; }
+  saveLib(found);
+  await useFiles(found, true, dir.name, true);
+}
+async function reopenDir(fromPlay) {
   if (!dir) return false;
   try { dirPerm = await dir.requestPermission({mode: 'read'}); } catch (e) { dirPerm = 'denied'; }
   pickButtons();
-  if (dirPerm === 'granted') { waitNote = ''; await scanDir(); return true; }
+  if (dirPerm === 'granted') {
+    waitNote = '';
+    if (libLoaded && mine.length) { if (fromPlay) setTimeout(() => rescan(false), 4000); else await rescan(true); }
+    else await scanDir();
+    return true;
+  }
   $('pickState').textContent = '음악 폴더를 열지 못했어요. 「폴더 선택」으로 다시 골라 주세요.';
   return false;
 }
-async function walk(d, base, out, depth) {
+async function walk(d, base, out, depth, quiet) {
   for await (const [name, e] of d.entries()) {
-    if (e.kind === 'file' && AUDIO.test(name)) { out.push({path: base + name, fh: e}); if (out.length % 250 === 0) $('pickState').textContent = `「${dir.name}」 폴더에서 곡을 찾는 중… ${out.length}개`; }
-    else if (e.kind === 'directory' && depth < 5 && !name.startsWith('.')) await walk(e, base + name + '/', out, depth + 1);
+    if (e.kind === 'file' && AUDIO.test(name)) { out.push({path: base + name, fh: e}); if (!quiet && out.length % 250 === 0) $('pickState').textContent = `「${dir.name}」 폴더에서 곡을 찾는 중… ${out.length}개`; }
+    else if (e.kind === 'directory' && depth < 5 && !name.startsWith('.')) await walk(e, base + name + '/', out, depth + 1, quiet);
   }
 }
 // 폴더의 곡 이름만 훑는다. 파일마다 정보를 묻는 일(안드로이드에서 느림)은 새 곡을 잴 때와 틀 때만 한다
@@ -931,13 +999,20 @@ async function scanDir() {
   $('pickState').textContent = `「${dir.name}」 폴더에서 곡을 찾는 중…`;
   const found = [];
   try { await walk(dir, '', found, 0); } catch (e) { $('pickState').textContent = '음악 폴더를 읽지 못했어요. 다시 골라 주세요.'; return; }
+  saveLib(found); libLoaded = true;
   await useFiles(found, true, dir.name);
 }
 // 이미 잰 곡은 바로 쓰고, 새 곡만 뒤에서 잰다
-async function useFiles(list, persistent, folderName) {
+// keep: 같은 폴더를 다시 훑은 것(다시 열 때, 뒤에서). 방송과 시작 자리는 그대로 둔다
+async function useFiles(list, persistent, folderName, keep) {
   if (!list.length) { $('pickState').textContent = '음악 파일을 찾지 못했어요. 곡이 든 폴더인지 확인해 주세요.'; return; }
-  if (st.i >= 0) finish('곡을 바꿨어요. 재생을 누르면 처음부터 시작해요.');
-  const had = dropStart();
+  const n0 = c => c.toLocaleString('en-US');
+  if (keep && mine.length === list.length && mine.every(t => t.bpm || t.err)) {   // 그대로면 핸들만 새로
+    const by = new Map(list.map(it => [it.path, it]));
+    if (mine.every(t => by.has(t.key))) { mine.forEach(t => { t.fh = by.get(t.key).fh; }); $('pickState').textContent = `「${folderName}」 폴더 · 곡 ${n0(mine.length)}개 · 모두 재 두었어요.`; return; }
+  }
+  if (!keep && st.i >= 0) finish('곡을 바꿨어요. 재생을 누르면 처음부터 시작해요.');
+  const had = keep ? false : dropStart();
   if (!persistent && list.length > LIMIT) {
     for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
     list = list.slice(0, LIMIT);
@@ -959,9 +1034,9 @@ async function useFiles(list, persistent, folderName) {
   for (let i = todo.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [todo[i], todo[j]] = [todo[j], todo[i]]; }   // 여러 가수·앨범이 고루 먼저 잡히게
   build();
   if (had) standbyScreen();
-  const head = (folderName ? `「${folderName}」 폴더 · ` : '') + `곡 ${mine.length.toLocaleString('en-US')}개`;
-  $('pickState').textContent = head + (todo.length ? ` · 잰 곡 ${(mine.length - todo.length).toLocaleString('en-US')}개, 새 곡 ${todo.length.toLocaleString('en-US')}개를 재는 중…` : ' · 모두 재 두었어요.');
-  if (todo.length) measure(todo, head, persistent); else measuring++;   // 잴 곡이 없으면 앞서 재던 것만 멈춤
+  const head = (folderName ? `「${folderName}」 폴더 · ` : '') + `곡 ${n0(mine.length)}개`, can = !persistent || dirPerm === 'granted';
+  $('pickState').textContent = head + (!todo.length ? ' · 모두 재 두었어요.' : can ? ` · 잰 곡 ${n0(mine.length - todo.length)}개, 새 곡 ${n0(todo.length)}개를 재는 중…` : ` · 새 곡 ${n0(todo.length)}개는 폴더를 열면 재요.`);
+  if (todo.length && can) measure(todo, head, persistent); else measuring++;   // 잴 곡이 없거나 허용 전이면 앞서 재던 것만 멈춤
 }
 async function savedTracks() {
   const d = await db, m = new Map();
@@ -1006,6 +1081,7 @@ async function moveKeys(pairs) {
 }
 // 한 곡 재기: 빠르기를 재는 1분만 풀어 잰다
 async function measureOne(t, file) {
+  if (!file && !t.f && t.fh && dirPerm !== 'granted') return;
   try {
     file = file || t.f || await t.fh.getFile();
     t.size = file.size; t.mtime = file.lastModified;
@@ -1053,6 +1129,14 @@ async function measure(todo, head, persistent) {
   if (!dir) return;
   try { dirPerm = await dir.queryPermission({mode: 'read'}); } catch (e) { dirPerm = 'prompt'; }
   pickButtons();
+  const lib = await idbS('meta', 'readonly', q => q.get('lib'));
+  if (lib && lib.items && lib.items.length && lib.name === dir.name) {
+    libLoaded = true;
+    await useFiles(lib.items.map(([path, fh]) => ({path, fh})), true, dir.name, true);
+    if (dirPerm === 'granted') setTimeout(() => rescan(false), 3000);
+    else $('pickState').textContent = `「${dir.name}」 폴더 · 곡 ${lib.items.length.toLocaleString('en-US')}개. 재생하면 폴더 허용을 한 번 물어요.`;
+    return;
+  }
   if (dirPerm === 'granted') return scanDir();
   const n = (await savedTracks()).size;
   waitNote = `「${dir.name}」 폴더${n ? ' · 잰 곡은 그대로예요' : ''}. 「폴더 다시 열기」를 눌러 허용해 주세요.`;
@@ -1112,9 +1196,9 @@ async function loadEpisode(date) {
   } catch (e) { $('nowLabel').textContent = '방송 대본을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 열어 주세요.'; return; }
   TALK = Object.fromEntries(EP.talks.map(t => [t.key, t]));
   if (st.i >= 0) finish('다른 회로 바꿨어요. 재생을 누르면 처음부터 시작해요.');
-  st.startAt = null;
+  dropStart();
   build();
-  showTalk(prog[0], '재생을 누르면 시작해요');
+  if (st.startAt != null) resumeScreen(); else showTalk(prog[0], '재생을 누르면 시작해요');
   restoreVoices();
 }
 $('past').addEventListener('click', e => { const b = e.target.closest('button[data-date]'); if (b && (!EP || b.dataset.date !== EP.date)) loadEpisode(b.dataset.date); });
