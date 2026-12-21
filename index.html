@@ -652,15 +652,29 @@ audio.preload = 'auto';
 const blobs = {};
 SAMPLE.forEach(t => fetch(t.file).then(r => r.ok ? r.blob() : null).then(b => { if (b) blobs[t.file] = URL.createObjectURL(b); }).catch(() => {}));
 const srcOf = t => t.url || blobs[t.file] || t.file;
-let lastSongUrl = null;
-async function songSrc(t) {          // 기억한 폴더의 곡은 틀 때마다 그 자리에서 연다
-  if (!t.fh) return srcOf(t);
+let lastSongUrl = null, pre = null;   // pre: 미리 연 다음 곡 {t, f, url}
+async function openSong(t) {
   const f = await t.fh.getFile();
   if (t.size != null && (f.size !== t.size || f.lastModified !== t.mtime)) measureOne(t, f);   // 같은 이름의 새 파일
-  if (lastSongUrl) URL.revokeObjectURL(lastSongUrl);
-  return lastSongUrl = URL.createObjectURL(f);
+  return {t, f, url: URL.createObjectURL(f)};
 }
-const st = {i: -1, playing: false, token: 0, endAt: 0, base: 1, lock: null, loaded: -1, marks: [], startAt: null, seekAt: 0, seekNext: 0};
+function takeSong(o) { if (lastSongUrl && lastSongUrl !== o.url) URL.revokeObjectURL(lastSongUrl); lastSongUrl = o.url; return o.url; }
+function readySrc(t) {               // 지금 바로 틀 수 있는 주소(견본, 미리 연 곡). 없으면 null
+  if (!t.fh) return srcOf(t);
+  if (pre && pre.t === t) { const o = pre; pre = null; return takeSong(o); }
+  return null;
+}
+async function songSrc(t) {          // 기억한 폴더의 곡은 틀 때마다 그 자리에서 연다
+  if (!t.fh) return srcOf(t);
+  if (pre && pre.t === t) { const o = pre; pre = null; return takeSong(o); }
+  return takeSong(await openSong(t));
+}
+async function prefetch(i) {          // 다음 곡을 미리 열어 둔다
+  const x = prog[i];
+  if (!x || x.kind !== 'song' || !x.t.fh || (pre && pre.t === x.t)) return;
+  try { const o = await openSong(x.t); if (pre && pre.url !== lastSongUrl) URL.revokeObjectURL(pre.url); pre = o; } catch (e) {}
+}
+const st = {i: -1, playing: false, token: 0, endAt: 0, base: 1, lock: null, loaded: -1, marks: [], startAt: null, seekAt: 0, seekNext: 0, switching: false};
 // 듣던 자리: 회, 곡 순서, 몇 번째, 몇 초. 채널마다 따로. 다시 열거나 채널을 돌아오면 그 자리에서 이어 듣는다(12시간 안, 같은 회일 때)
 const SPOT_KEEP = 12 * 3600000;
 let resumed = false, spotSaved = 0;
@@ -720,8 +734,10 @@ function mark(frac) {      // 목소리가 지금 어느 문장쯤인지 길이 
   if (top < box.scrollTop + 20 || top > box.scrollTop + box.clientHeight - 60) box.scrollTop = Math.max(0, top - 40);
 }
 
+// 다음 순서로: 소리를 멈추지 않고, 타이머를 기다리지 않고 바로 바꿔 튼다.
+// 화면이 꺼지면 브라우저가 타이머를 늦추거나 페이지를 멈춰서, 곡 사이에 쉬면 그대로 끊긴다.
 function go(i) {
-  st.token++; audio.pause();
+  st.token++;
   st.i = i; st.loaded = -1;
   moveNeedle(i);
   if (i < prog.length) saveSpot();
@@ -729,23 +745,26 @@ function go(i) {
   const x = prog[i], tok = st.token;
   if (x.kind === 'talk') {
     showTalk(x);
-    if (!x.url) { $('state').textContent = '이 꼭지의 목소리가 아직 없어요. 글을 읽고 「다음」을 눌러 주세요.'; return; }
-    setTimeout(() => tok === st.token && st.playing && playSrc(x.url, 1, {title: x.stop, artist: 'RADIODIO'}), 400);
+    if (!x.url) { quiet(); $('state').textContent = '이 꼭지의 목소리가 아직 없어요. 글을 읽고 「다음」을 눌러 주세요.'; return; }
+    if (st.playing) playSrc(x.url, 1, {title: x.stop, artist: 'RADIODIO'});
   } else {
     showSong(x);
-    setTimeout(async () => {
-      if (tok !== st.token || !st.playing) return;
-      let src;
-      try { src = await songSrc(x.t); } catch (e) { $('state').textContent = `「${x.t.title}」을 열지 못해 다음으로 넘어가요.`; return go(st.i + 1); }
-      if (tok === st.token && st.playing) playSrc(src, st.base, {title: x.t.title, artist: x.t.sample ? '견본 연주곡' : (x.t.artist || '')});
-    }, 1200);
+    if (!st.playing) return;
+    const meta = {title: x.t.title, artist: x.t.sample ? '견본 연주곡' : (x.t.artist || '')}, src = readySrc(x.t);
+    if (src) return playSrc(src, st.base, meta);
+    songSrc(x.t).then(u => { if (tok === st.token && st.playing) playSrc(u, st.base, meta); },
+      () => { if (tok !== st.token) return; $('state').textContent = `「${x.t.title}」을 열지 못해 다음으로 넘어가요.`; go(st.i + 1); });
   }
 }
+function quiet() { if (!audio.paused) { st.selfPause = true; audio.pause(); } }   // 우리가 멈춤: 곧 오는 pause 소식은 바깥 것이 아님
+const mediaState = v => { try { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = v; } catch (e) {} };
 function playSrc(src, vol, meta) {
+  st.switching = true;
   audio.src = src; st.loaded = st.i;
   if (st.seekNext) { const t = st.seekNext; st.seekNext = 0; audio.addEventListener('loadedmetadata', () => { try { audio.currentTime = Math.max(0, Math.min(t, (audio.duration || t + 2) - 2)); } catch (e) {} }, {once: true}); }
   audio.volume = Math.max(0, Math.min(1, vol * timerGain()));
-  audio.play().catch(() => { $('state').textContent = '소리를 틀지 못했어요. 재생 단추를 한 번 더 눌러 주세요.'; st.playing = false; setPlayIcon(); });
+  audio.play().then(() => { st.switching = false; mediaState('playing'); }, e => { st.switching = false; if (e && e.name === 'AbortError') return; $('state').textContent = '소리를 틀지 못했어요. 재생 단추를 한 번 더 눌러 주세요.'; st.playing = false; setPlayIcon(); mediaState('paused'); });
+  prefetch(st.i + 1);
   if ('mediaSession' in navigator) { try { navigator.mediaSession.metadata = new MediaMetadata({...meta, album: 'RADIODIO'}); } catch (e) {} }
 }
 function showSong(x) {
@@ -772,6 +791,13 @@ audio.addEventListener('timeupdate', () => {
   audio.volume = Math.max(0, Math.min(1, v));
 });
 audio.addEventListener('ended', () => { if (st.playing) go(st.i + 1); });
+// 바깥에서 멈춘 것(이어폰 단추, 알림의 멈춤, 전화, 다른 앱의 소리)은 화면에도 멈춤으로. 재생을 누르면 그 자리에서 이어진다
+audio.addEventListener('pause', () => {
+  if (st.selfPause) { st.selfPause = false; return; }
+  if (audio.ended || st.switching || !st.playing) return;
+  st.playing = false; st.token++; setPlayIcon(); saveSpot(); mediaState('paused');
+  $('state').textContent = '잠시 멈췄어요.';
+});
 
 function timerGain() {
   if (!st.endAt) return 1;
@@ -790,7 +816,7 @@ window.addEventListener('pagehide', () => saveSpot());
 
 function finish(msg, keepSpot) {
   if (!keepSpot) clearSpot();                     // 끝났거나 바꿨으면 이어 들을 자리는 없음
-  st.token++; st.playing = false; audio.pause();
+  st.token++; st.playing = false; quiet(); mediaState('paused');
   setPlayIcon(); $('nowLabel').textContent = msg; $('state').textContent = msg;
   st.i = -1; st.endAt = 0; $('timer').value = '0';
   setPlayIcon();
@@ -804,7 +830,7 @@ async function keepAwake() {
 $('play').addEventListener('click', async () => {
   if (!EP) return;
   if (st.playing) {
-    st.playing = false; st.token++; audio.pause(); setPlayIcon();
+    st.playing = false; st.token++; quiet(); setPlayIcon(); mediaState('paused');
     saveSpot();
     $('state').textContent = '잠시 멈췄어요.';
     return;
@@ -828,7 +854,7 @@ $('play').addEventListener('click', async () => {
   const m = +$('timer').value; if (m && !st.endAt) st.endAt = Date.now() + m * 60000;
   $('state').textContent = '재생 중이에요. 화면을 꺼도 이어집니다.';
   if (st.i < 0) { const at = st.startAt ?? 0; st.startAt = null; st.seekNext = st.seekAt; st.seekAt = 0; return go(at); }
-  if (st.loaded === st.i) audio.play().catch(() => {}); else go(st.i);
+  if (st.loaded === st.i) audio.play().then(() => mediaState('playing'), () => {}); else go(st.i);
 });
 $('next').addEventListener('click', () => {
   if (!st.playing) { st.playing = true; setPlayIcon(); }
