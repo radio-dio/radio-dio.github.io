@@ -285,7 +285,8 @@ const store = {
 /* ---------- 대본: episodes/날짜.json 에서 읽는다 ----------
    talks: open, 본 꼭지들, from 45 / from 60 연장 꼭지, close. 곡 소개 없이 본 이야기만. */
 let EP = null, TALK = {}, INDEX = [];
-let CH = store.get('channel') === 'drive' ? 'drive' : 'night';   // night: 잠들기 전 · drive: 운전하며 듣는 시간여행 이야기
+let CH = store.get('channel') === 'drive' ? 'drive' : 'night';
+{ const q = new URLSearchParams(location.search).get('ch'); if (q === 'night' || q === 'drive') { CH = q; store.set('channel', CH); } }   // 위젯에서 채널을 골라 열 때 (?ch=drive)   // night: 잠들기 전 · drive: 운전하며 듣는 시간여행 이야기
 document.documentElement.dataset.ch = CH;
 
 /* ---------- 제미나이 목소리 ---------- */
