@@ -58,6 +58,7 @@ button{cursor:pointer}
 .stop{position:absolute;transform:translateX(-50%);font-family:var(--font-mono);font-size:11px;color:var(--mute);white-space:nowrap;transition:color .4s}
 .stop.up{top:5px}.stop.up2{top:21px;font-size:11px}.stop.down{top:70px;font-variant-numeric:tabular-nums}
 .stop.on{color:var(--moon);font-weight:600}.stop.done{color:#69708c}.stop.slow{color:var(--slow)}
+.stop.down{visibility:hidden}.stop.down.on,.stop.down.aim{visibility:visible}   /* 곡 번호는 지금 곡(끄는 동안은 갈 곳)만 */
 .dot{position:absolute;top:47px;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:#7d84a0}
 .dot.song{background:var(--rose2)}.dot.song.slow{background:var(--slow)}
 #needle{position:absolute;top:27px;width:3px;height:48px;margin-left:-1.5px;background:var(--rose);border-radius:2px;box-shadow:0 0 14px var(--rose);transition:left .7s ease;pointer-events:none}
@@ -229,6 +230,7 @@ td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
   <button class="btn fill" id="make">목소리 만들기</button>
   <div id="makeBar"><div id="makeFill"></div></div>
   <p class="small" id="makeState"></p>
+  <p class="small" id="storeNote" hidden></p>
 </section>
 
 <section class="panel" id="p-order" hidden aria-label="목록">
@@ -286,7 +288,8 @@ const store = {
    talks: open, 본 꼭지들, from 45 / from 60 연장 꼭지, close. 곡 소개 없이 본 이야기만. */
 let EP = null, TALK = {}, INDEX = [];
 let CH = store.get('channel') === 'drive' ? 'drive' : 'night';
-{ const q = new URLSearchParams(location.search).get('ch'); if (q === 'night' || q === 'drive') { CH = q; store.set('channel', CH); } }   // 위젯에서 채널을 골라 열 때 (?ch=drive)   // night: 잠들기 전 · drive: 운전하며 듣는 시간여행 이야기
+{ const q = new URLSearchParams(location.search).get('ch'); if (q === 'night' || q === 'drive') { CH = q; store.set('channel', CH); } }   // 위젯에서 채널을 골라 열 때 (?ch=drive)
+// night: 잠들기 전 · drive: 운전하며 듣는 시간여행 이야기
 document.documentElement.dataset.ch = CH;
 
 /* ---------- 제미나이 목소리 ---------- */
@@ -301,7 +304,20 @@ const STYLES = {
 const GAP = () => window.__gap ?? 21000;       // 무료 등급은 1분에 3번까지라 21초씩 띄움
 const voiceMem = {};                            // 캐시 열쇠 → {url, dur}
 const talkText = x => x.paras.join('\n\n').replace(/[「」『』]/g, '');
-const cacheKey = x => `${$('gvoice').value}|${store.get('model') || MODELS[0]}|${talkText(x)}`;
+const cacheKey = x => `${$('gvoice').value}|${talkText(x)}`;
+// 보관한 목소리 읽기: 지금 열쇠, 없으면 예전 열쇠(목소리|모델|글)로 찾아 지금 열쇠로 옮김
+async function loadVoice(x) {
+  const ck = cacheKey(x);
+  if (voiceMem[ck]) return true;
+  let blob = await idb('readonly', q => q.get(ck));
+  for (const m of blob ? [] : MODELS) {
+    const old = `${$('gvoice').value}|${m}|${talkText(x)}`;
+    blob = await idb('readonly', q => q.get(old));
+    if (blob) { idb('readwrite', q => q.put(blob, ck)); break; }
+  }
+  if (blob) voiceMem[ck] = {url: URL.createObjectURL(blob), dur: await durOf(blob)};
+  return !!blob;
+}
 
 function getKey() {
   try { const k = JSON.parse(localStorage.getItem('wongo-ai-key') || 'null'); if (k) return {key: k, from: 'lw'}; } catch (e) {}
@@ -324,9 +340,20 @@ const db = new Promise(res => {
     r.onsuccess = () => res(r.result); r.onerror = () => res(null);
   } catch (e) { res(null); }
 });
+let storeFail = '';                 // 이 폰에 저장하지 못한 까닭(예: QuotaExceededError)
 async function idbS(store, mode, fn) {
-  const d = await db; if (!d) return null;
-  return new Promise(res => { try { const tx = d.transaction(store, mode); const q = fn(tx.objectStore(store)); q.onsuccess = () => res(q.result); q.onerror = () => res(null); } catch (e) { res(null); } });
+  const d = await db; if (!d) { storeFail = storeFail || 'NoDatabase'; return null; }
+  const write = mode === 'readwrite';
+  return new Promise(res => {
+    try {
+      const tx = d.transaction(store, mode), q = fn(tx.objectStore(store));
+      let out = null;
+      q.onsuccess = () => { out = q.result; if (!write) res(out); };
+      q.onerror = () => {};
+      tx.oncomplete = () => res(write ? (out ?? true) : out);     // 쓰기는 디스크에 들어간 뒤에야 끝
+      tx.onabort = tx.onerror = () => { const e = tx.error || q.error; if (write) storeFail = (e && e.name) || 'Error'; res(null); };
+    } catch (e) { if (write) storeFail = e.name || 'Error'; res(null); }
+  });
 }
 const idb = (mode, fn) => idbS('voice', mode, fn);
 
@@ -394,21 +421,37 @@ async function tts(text, key) {
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let making = null;
+// 이 폰에 남긴 적이 있는 것(localStorage)과 지금 남아 있는 것(IndexedDB)을 견주어, 지워졌는지 안다
+let storeOK = null, storeNote = '';
+const had = () => { try { return JSON.parse(store.get('had') || '{}'); } catch (e) { return {}; } };
+let savedCount = {};
+function noteSaved(kind) { savedCount[kind] = (savedCount[kind] || 0) + 1; if (savedCount[kind] === 1 || savedCount[kind] % 50 === 0) { const h = had(); h[kind] = Math.max(h[kind] || 0, savedCount[kind]); h.at = Date.now(); store.set('had', JSON.stringify(h)); } }
+const countOf = name => db.then(d => d && new Promise(res => { try { const q = d.transaction(name).objectStore(name).count(); q.onsuccess = () => res(q.result); q.onerror = () => res(null); } catch (e) { res(null); } }));
+async function checkStore(first) {
+  try { if (navigator.storage && navigator.storage.persist && !(await navigator.storage.persisted())) await navigator.storage.persist(); } catch (e) {}
+  const ok = await idbS('meta', 'readwrite', q => q.put(Date.now(), 'probe')) != null;
+  const [persisted, est, nv, nt] = await Promise.all([navigator.storage?.persisted?.().catch(() => null), navigator.storage?.estimate?.().catch(() => null), countOf('voice'), countOf('tracks')]);
+  storeOK = ok && !storeFail;
+  const h = had(), wiped = first && ((h.tracks > 0 && nt === 0) || (h.voices > 0 && nv === 0));
+  const mb = b => Math.round(b / 1048576);
+  storeNote = !storeOK ? `이 폰에 저장이 되지 않아요(${storeFail || '알 수 없음'}). 닫으면 목소리와 잰 곡이 사라져요.` + (/Quota/.test(storeFail) ? ' 폰 저장 공간이 모자라요.' : '')
+    : wiped ? `지난번에 남긴 ${h.tracks > 0 && nt === 0 ? '잰 곡' : ''}${h.tracks > 0 && nt === 0 && h.voices > 0 && nv === 0 ? '과 ' : ''}${h.voices > 0 && nv === 0 ? '목소리' : ''}가 지워져 있어요. 크롬이 이 앱의 저장 공간을 비운 것 같아요.` : '';
+  if (storeNote && est) storeNote += ` (쓰는 공간 ${mb(est.usage)}MB / 쓸 수 있는 공간 ${mb(est.quota)}MB, 오래 보관 ${persisted ? '켜짐' : '꺼짐'})`;
+  if (wiped) store.set('had', '{}');
+  $('storeNote').textContent = storeNote; $('storeNote').hidden = !storeNote;
+  return storeOK;
+}
 async function makeVoices() {
   if (making) return making;
   making = (async () => {
     const k = getKey();
     if (!k) { $('keyBox').hidden = false; window.openPanel && openPanel('p-voice'); $('apikey').focus(); $('makeState').textContent = '먼저 제미나이 키를 넣어 주세요.'; return false; }
     const talks = prog.filter(x => x.kind === 'talk');
-    let done = 0, last = 0;
+    let done = 0, last = 0, lost = 0;
     $('make').disabled = true;
     for (const x of talks) {
       const ck = cacheKey(x);
-      if (!voiceMem[ck]) {
-        const saved = await idb('readonly', s => s.get(ck));
-        if (saved) voiceMem[ck] = {url: URL.createObjectURL(saved), dur: await durOf(saved)};
-      }
-      if (voiceMem[ck]) { done++; continue; }
+      if (await loadVoice(x)) { done++; continue; }
       for (let attempt = 0; ; attempt++) {
         const wait = last ? last + GAP() - Date.now() : 0;
         for (let t = wait; t > 0; t -= 1000) { $('makeState').textContent = `「${x.stop}」 만들기 전에 잠깐 쉬는 중… ${Math.ceil(t / 1000)}초`; await sleep(Math.min(1000, t)); }
@@ -416,7 +459,8 @@ async function makeVoices() {
         last = Date.now();
         try {
           const blob = await tts(talkText(x), k.key);
-          await idb('readwrite', s => s.put(blob, ck));
+          if (await idb('readwrite', s => s.put(blob, ck)) == null) lost++;   // 만들었지만 폰에 남기지 못함
+          else noteSaved('voices');
           voiceMem[ck] = {url: URL.createObjectURL(blob), dur: await durOf(blob)};
           break;
         } catch (e) {
@@ -432,7 +476,8 @@ async function makeVoices() {
     $('makeFill').style.width = '100%';
     $('make').disabled = false;
     attachVoices(); renderSummary();
-    $('makeState').textContent = '목소리를 다 만들었어요.';
+    $('makeState').textContent = lost ? `목소리를 만들었지만 ${lost}꼭지는 이 폰에 남기지 못했어요. 닫으면 다시 만들어야 해요.` : '목소리를 다 만들었어요.';
+    checkStore();
     return true;
   })();
   try { return await making; } finally { making = null; }
@@ -447,10 +492,7 @@ function attachVoices() {
 $('make').addEventListener('click', () => makeVoices());
 $('gvoice').addEventListener('change', async () => {
   store.set('voice', $('gvoice').value);
-  for (const x of prog.filter(x => x.kind === 'talk')) {
-    const ck = cacheKey(x);
-    if (!voiceMem[ck]) { const s = await idb('readonly', st => st.get(ck)); if (s) voiceMem[ck] = {url: URL.createObjectURL(s), dur: await durOf(s)}; }
-  }
+  for (const x of prog.filter(x => x.kind === 'talk')) await loadVoice(x);
   const ready = attachVoices(); renderSummary();
   $('makeState').textContent = ready ? '' : '이 목소리로는 아직 없어요.';
 });
@@ -721,6 +763,11 @@ $('play').addEventListener('click', async () => {
     $('state').textContent = '음악 폴더를 여는 중…';
     await reopenDir();
   }
+  if (st.i < 0 && !attachVoices() && storeOK === false) {   // 저장이 안 되는 폰: 저절로 만들면 열 때마다 한도를 씀
+    window.openPanel && openPanel('p-voice');
+    $('state').textContent = '이 폰에 목소리를 남길 수 없어서 저절로 만들지 않았어요. 「목소리 만들기」를 누르면 이번에만 만들어요.';
+    return;
+  }
   if (st.i < 0 && !attachVoices()) {               // 목소리가 없으면 먼저 만든다
     $('nowLabel').textContent = '먼저 목소리를 만들고 있어요';
     $('state').textContent = '이야기 꼭지를 제미나이 목소리로 만드는 중이에요. 꼭지마다 30초쯤 걸려요.';
@@ -967,7 +1014,7 @@ async function measureOne(t, file) {
     Object.assign(t, tagsOf(r.head.buffer), Tempo.analyze(r.x, r.sr, {clip: r.clip}), {dur: r.dur});
   } catch (err) { t.err = true; }
   delete t.f;
-  await idbS('tracks', 'readwrite', q => q.put(slim(t), t.key));
+  if (await idbS('tracks', 'readwrite', q => q.put(slim(t), t.key)) != null) noteSaved('tracks');
 }
 async function measure(todo, head, persistent) {
   const run = ++measuring;
@@ -1053,12 +1100,7 @@ new MutationObserver(() => { if (making) $('state').textContent = $('makeState')
   .observe($('makeState'), {childList: true, characterData: true, subtree: true});
 showKeyState();
 async function restoreVoices() {        // 전에 만든 목소리가 있으면 바로 붙임
-  for (const x of prog.filter(x => x.kind === 'talk')) {
-    const ck = cacheKey(x);
-    if (voiceMem[ck]) continue;
-    const s = await idb('readonly', q => q.get(ck));
-    if (s) voiceMem[ck] = {url: URL.createObjectURL(s), dur: await durOf(s)};
-  }
+  for (const x of prog.filter(x => x.kind === 'talk')) await loadVoice(x);
   if (attachVoices()) { $('makeState').textContent = ''; build(); }
   else $('makeState').textContent = '이 회의 목소리는 아직 없어요.';
 }
@@ -1098,6 +1140,7 @@ document.querySelectorAll('.bandsw button').forEach(b => b.addEventListener('cli
   loadChannel();
 }));
 loadChannel();
+checkStore(true);
 }
 </script>
 </body>
