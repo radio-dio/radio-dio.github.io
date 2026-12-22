@@ -595,14 +595,14 @@ function choose() {
   return {m, s: sl};
 }
 
-// 시그널 음악(signal/): 여는 것은 맨 앞에서 잦아드는 동안 첫 이야기가 겹쳐 들어오고, 닫는 것은 Night는 마지막 인사 바로 뒤(잠들 무렵 다시 깨우지 않게), Drive는 맨 끝
+// 시그널 음악(signal/): 여는 것은 맨 앞에서 잦아드는 동안 첫 이야기가 겹쳐 들어오고, 닫는 것은 두 채널 모두 마지막 말 밑에서 떠올라, 다 나온 뒤 엔딩 곡으로 넘어감
 const SIG = {night: {open: 'signal/night-open.mp3', close: 'signal/night-close.mp3'}, drive: {open: 'signal/drive-open.mp3', close: 'signal/drive-close.mp3'}};
 const SIG_LEAD = {night: {open: 3.6, close: 3}, drive: {open: 3, close: 2.4}};   // 시그널과 말이 겹치는 초: 여는 것은 말이 들어오는 자리, 닫는 것은 마지막 말 밑에서 떠오르는 자리
 const sigItem = w => ({kind: 'sig', w, file: SIG[CH][w], stop: w === 'open' ? 'Sign-on' : 'Sign-off'});
+const lastTalk = p => p.reduce((a, x, i) => x.kind === 'talk' ? i : a, -1);
 function addSignals(p) {
   p.unshift(sigItem('open'));
-  const c = CH === 'night' ? p.findIndex(x => x.key === 'close') : -1;
-  p.splice(c < 0 ? p.length : c + 1, 0, sigItem('close'));
+  p.splice(lastTalk(p) + 1, 0, sigItem('close'));
 }
 function build() {
   if (!EP) return;
@@ -773,6 +773,8 @@ function spotProgram() {      // 남긴 순서를 지금 곡들로 되살림. �
     if (!t || (!t.sample && !t.fh && !t.url)) return null;
     const x = {kind: 'song', t, mood, n: ++n}; if (step != null) x.step = step; if (last) x.last = true; p.push(x);
   }
+  const c = p.findIndex(x => x.kind === 'sig' && x.w === 'close'), k = lastTalk(p);
+  if (c > k + 1 && sp.i <= k) p.splice(k + 1, 0, ...p.splice(c, 1));      // 예전에 남긴 Drive 순서(시그널이 맨 끝)
   return {p, sp};
 }
 function resumeScreen() {
