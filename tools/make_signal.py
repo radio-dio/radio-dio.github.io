@@ -25,18 +25,18 @@ class Song:
             for i in range(k): s.cc(ch,b0+(b1-b0)*i/k,11,v0+(v1-v0)*i/k)
     def pedal(s,ch,beats):
         for b in beats: s.cc(ch,b-.04,64,0); s.cc(ch,b+.06,64,127)
-    def render(s,name,secs,fade,lufs,room=.75,wet=.5,eq='',fin=0,head=0):
-        # fin: 떠오르는 시간(초), head: 앞에 두는 쉼(초). 라디오는 말이 끝나기 1~1.8초 전에 다음 소리를 틀기 시작하므로 쉼을 파일에 넣는다
+    def render(s,name,secs,fade,lufs,room=.75,wet=.5,eq='',fin=0):
+        # fin: 떠오르는 시간(초). 클로징은 마지막 말 밑에서 떠오르고, 전주가 끝날 무렵 말이 끝나 선율이 들어온다
         m=mido.MidiFile(ticks_per_beat=1000); tr=mido.MidiTrack(); m.tracks.append(tr); tr.append(mido.MetaMessage('set_tempo',tempo=1000000)); last=0
         for t,_,e in sorted(s.ev,key=lambda x:(x[0],x[1])):
             k=round(t*1000); tr.append(e.copy(time=k-last)); last=k
         tr.append(mido.Message('note_off',channel=15,note=0,time=max(0,round(secs*1000)+500-last)))
         m.save(name+'.mid')
         subprocess.run(['fluidsynth','-ni','-q','-g','.6','-r','44100','-o','synth.reverb.active=1','-o',f'synth.reverb.room-size={room}','-o','synth.reverb.damp=.35','-o',f'synth.reverb.level={wet}','-o','synth.reverb.width=.9','-F',name+'.wav',SF,name+'.mid'],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-        af=f'atrim=0:{secs},{eq}afade=t=out:st={secs-fade}:d={fade}:curve=hsin'+(f',afade=t=in:st=0:d={fin}:curve=qsin' if fin else '')
+        af=f'atrim=0:{secs},{eq}afade=t=out:st={secs-fade}:d={fade}:curve=hsin'+(f',afade=t=in:st=0:d={fin}:curve=tri' if fin else '')
         e=subprocess.run(['ffmpeg','-hide_banner','-i',name+'.wav','-af',af+',ebur128','-f','null','-'],capture_output=True,text=True).stderr
         g=lufs-float(re.findall(r'I:\s+(-?[\d.]+) LUFS',e)[-1])
-        subprocess.run(['ffmpeg','-loglevel','error','-y','-i',name+'.wav','-af',af+f',volume={g}dB,alimiter=limit=0.84:level=0'+(f',adelay={int(head*1000)}:all=1' if head else ''),'-b:a','160k',name+'.mp3'],check=True)
+        subprocess.run(['ffmpeg','-loglevel','error','-y','-i',name+'.wav','-af',af+f',volume={g}dB,alimiter=limit=0.84:level=0','-b:a','160k',name+'.mp3'],check=True)
         print(name,secs,'초 gain %.1f'%g)
 
 def arp(s,ch,b,ps,step,vel,hold):
@@ -58,7 +58,7 @@ def night_open():
     line(s,0,4,[('A5',2.5,8),('F#5',.5,-4),('E5',1,-4)],62)
     line(s,0,8,[('G5',1.5,4),('F#5',.5,-2),('E5',1,-4),('D5',1,-8)],60)
     s.note(0,12.1,'F#5',5,50); s.note(0,14.6,'A5',3,36); s.note(0,15.1,'E5',3,30)
-    s.render('night-open',16,4.6,-23,eq='treble=g=-3:f=5000,')
+    s.render('night-open',16.5,5.6,-23,eq='treble=g=-3:f=5000,')
 def night_close():
     s=Song(56,4); s.inst(0,0,100,64,84); s.o=3
     s.pedal(0,[-2.9]); arp(s,0,-2.9,['E2','B2','G3','B3','D4','B3'],.5,42,3)
@@ -69,7 +69,7 @@ def night_close():
     line(s,0,1,[('A5',1,4),('E5',.5,0),('D5',1.5,0)],56)
     line(s,0,4,[('G5',1.5,2),('E5',.5,-4),('D5',1,-6),('Bb4',1,-6)],54)
     s.note(0,8.15,'A4',3,46); s.note(0,10.3,'D5',5,40); s.note(0,12,'F#5',4,28); s.note(0,12.6,'A5',4,22)
-    s.render('night-close',20,6.5,-25,eq='treble=g=-4:f=4500,',fin=3.4,head=2.6)
+    s.render('night-close',20,6.5,-25,eq='treble=g=-4:f=4500,',fin=4.2)
 
 # ---------- Drive: 미드 템포 시티팝 ----------
 CH={'G':(['F#3','A3','B3','D4'],'G1'),'A':(['F#3','G3','B3','C#4'],'A1'),'F#':(['E3','A3','C#4','E4'],'F#1'),'B':(['D3','F#3','A3','C#4'],'B1'),
@@ -112,7 +112,7 @@ def drive_open():
     lead(s,o+8.5,[('A4',.5),('D5',.5),('E5',.75),('D5',.75),('F#5',1.4,6)]); hits(s,o+11.5,'E',84)
     lead(s,o+12.5,[('G5',.5),('F#5',.5),('E5',.75),('D5',.75),('C#5',.5),('E5',.5),('F#5',3,4)])
     for i,p in enumerate(['A5','C#6','E6','A6']): s.note(6,o+17+i*.25,p,3,60)
-    s.render('drive-open',13.8,3.9,-19,.5,.35)
+    s.render('drive-open',14.4,4.6,-19,.5,.35)
 def drive_close():
     s=Song(102,6); band(s); o=0; s.o=4
     bar(s,-4,['D'])
@@ -121,7 +121,7 @@ def drive_close():
     lead(s,o+4.5,[('A5',.5),('E5',.5),('D5',1),('C#5',.5),('A4',1.4)]); hits(s,o+7.5,'E',84)
     lead(s,o+8.5,[('B4',.5),('D5',.5),('E5',.75),('F#5',.75),('E5',.5),('C#5',.5),('D5',4,4)])
     for i,p in enumerate(['A5','C#6','E6','F#6','A6']): s.note(6,o+13+i*.25,p,4,58)
-    s.render('drive-close',15.4,5,-19,.55,.4,fin=2.6,head=2.6)
+    s.render('drive-close',15.4,5,-19,.55,.4,fin=3)
 
 # ---------- 공간: 춥지만 따뜻하게, 조금 밝고 조금 아련하게. 옛날 샹송·재즈 발라드처럼(작가: 「붉은 돼지」 음악 같은 느낌. 선율은 새로 씀)
 # 베이스가 레-도#-시-라-솔로 한 계단씩 내려가고, 솔장조가 솔단조로 흐려졌다가 돌아온다 ----------
@@ -147,7 +147,7 @@ def space_open():
     line(s,0,8,[('G4',.33),('B4',.33,3),('D5',1.34,8),('Bb4',1.25,1),('A4',.25,-3),('G4',.5,-4)],56)
     line(s,0,12,[('F#4',.5,-3),('G4',.5),('B4',.8,4),('A4',.3,-1),('F#4',1,-2),('E4',.95,-5)],53)
     s.note(0,16.12,'D4',6,49); s.note(0,18,'A4',4,35); s.note(0,18.66,'E5',4,27)
-    s.render('space-open',19.6,4.6,-22,.7,.45,SOFT)
+    s.render('space-open',20.5,5.8,-22,.7,.45,SOFT)
 def space_close():
     s=Song(57,9); s.inst(0,0,78,60,66); s.o=3
     s.pedal(0,[-2.9]); arp(s,0,-2.9,['G2','D3','B3','D4','B3','D3'],.5,38,3)
@@ -158,6 +158,6 @@ def space_close():
     line(s,0,4,[('A4',1.25,3),('F#4',.25,-3),('D4',.5,-2),('Eb4',.5,-2),('F#4',.5),('A4',1,3)],53)
     line(s,0,8,[('G4',1.25,2),('F#4',.25,-3),('E4',.5,-2),('B3',.5,-4),('D4',.6,-2),('C#4',.95,-3)],51)
     s.note(0,12.25,'D4',7,47); s.note(0,14.4,'A4',5,32); s.note(0,15.1,'E5',5,25)
-    s.render('space-close',23.4,6,-23,.7,.45,SOFT,fin=3.4)
+    s.render('space-close',23.4,6,-23,.7,.45,SOFT,fin=4.2)
 if __name__=='__main__':
     for f in(night_open,night_close,drive_open,drive_close,space_open,space_close): f()
