@@ -595,6 +595,15 @@ function choose() {
   return {m, s: sl};
 }
 
+// 시그널 음악(signal/): 여는 것은 맨 앞에서 끝이 첫 이야기 밑으로 깔리고, 닫는 것은 Night는 마지막 인사 바로 뒤(잠들 무렵 다시 깨우지 않게), Drive는 맨 끝
+const SIG = {night: {open: 'signal/night-open.mp3', close: 'signal/night-close.mp3'}, drive: {open: 'signal/drive-open.mp3', close: 'signal/drive-close.mp3'}};
+const SIG_LEAD = {night: 4.5, drive: 3.8};      // 여는 시그널이 끝나기 몇 초 전에 말이 들어올지
+const sigItem = w => ({kind: 'sig', w, file: SIG[CH][w], stop: w === 'open' ? 'Sign-on' : 'Sign-off'});
+function addSignals(p) {
+  p.unshift(sigItem('open'));
+  const c = CH === 'night' ? p.findIndex(x => x.key === 'close') : -1;
+  p.splice(c < 0 ? p.length : c + 1, 0, sigItem('close'));
+}
 function build() {
   if (!EP) return;
   if (st.i >= 0 || st.startAt != null) { pendingBuild = true; return; }   // 방송 중이거나 시작 자리를 골라 두었으면 끝난 뒤에 다시 짬
@@ -625,6 +634,7 @@ function build() {
     after.forEach((x, j) => { x.step = j; });
     const last = prog[prog.length - 1]; if (last && last.kind === 'song') last.last = true;
   }
+  addSignals(prog);
   attachVoices();
   info = {capped: all.length >= GAP_SONGS * keys.length, main: m.length, slow: s.length, songSec: sum(m) + sum(s), sample: m.concat(s).some(t => t.sample)};
   renderAll();
@@ -653,7 +663,7 @@ function moveNeedle(i) {
   d.setAttribute('aria-valuemin', 1); d.setAttribute('aria-valuemax', Math.max(1, prog.length)); d.setAttribute('aria-valuenow', k + 1);
   if (prog[k]) d.setAttribute('aria-valuetext', stopName(prog[k]));
 }
-const stopName = x => x.kind === 'talk' ? x.stop : `♪ ${x.n}. ${songName(x.t)}`;
+const stopName = x => x.kind !== 'song' ? x.stop : `♪ ${x.n}. ${songName(x.t)}`;
 const TEMPO = {fast:'Fast', mid:'Mid', slow:'Slow'};
 function renderSummary() {
   const tSec = talkSec(), total = tSec + info.songSec, m = Math.round(total / 60), want = +$('len').value, mode = $('tempo').value;
@@ -676,7 +686,7 @@ function renderList() {
 const songName = t => t.sample ? `견본 연주곡 「${t.title}」` : t.artist ? `${t.artist} 「${t.title}」` : `「${t.title}」`;
 function renderScript() {
   $('src').innerHTML = EP && EP.sources && EP.sources.length ? '<b>Sources</b><ul>' + EP.sources.map(x => `<li><a href="${esc(x.url)}">${esc(x.label)}</a></li>`).join('') + '</ul>' : '';
-  $('script').innerHTML = prog.map(x => x.kind === 'talk'
+  $('script').innerHTML = prog.filter(x => x.kind !== 'sig').map(x => x.kind === 'talk'
     ? `<h3>${esc(x.stop)}</h3>` + x.paras.map(p => `<p>${esc(p)}</p>`).join('')
     : `<p class="tr">♪ ${x.n}. ${esc(songName(x.t))} · ${mmss(x.t.dur || 0)}</p>`).join('');
 }
@@ -689,7 +699,7 @@ let audio = decks[0];                 // 지금 나오는(또는 멈춰 둔) 쪽
 const other = () => audio === decks[0] ? decks[1] : decks[0];
 let pre = null, preJob = 0, tail = null;   // pre: 다른 쪽에 미리 실어 둔 순서 {from, i, x} · tail: 끝나 가는 앞 소리 {d, talk}
 const blobs = {};
-SAMPLE.forEach(t => fetch(t.file).then(r => r.ok ? r.blob() : null).then(b => { if (b) blobs[t.file] = URL.createObjectURL(b); }).catch(() => {}));
+SAMPLE.map(t => t.file).concat(Object.values(SIG).flatMap(o => Object.values(o))).forEach(f => fetch(f).then(r => r.ok ? r.blob() : null).then(b => { if (b) blobs[f] = URL.createObjectURL(b); }).catch(() => {}));
 const srcOf = t => t.url || blobs[t.file] || t.file;
 function put(d, src, own) {            // own: 우리가 만든 주소라 다음 곡을 실을 때 놓아 준다
   const old = d._own; d._own = own ? src : null; d.src = src;
@@ -711,7 +721,7 @@ async function prefetch(from) {
     if (x.kind === 'talk' && !x.url) { if (st.mute) continue; return; }
     let ok = false;
     try {
-      const o = x.kind === 'talk' ? {src: x.url, own: false} : await openSong(x.t);
+      const o = x.kind === 'talk' ? {src: x.url, own: false} : x.kind === 'sig' ? {src: srcOf(x), own: false} : await openSong(x.t);
       if (job !== preJob) { if (o.own) URL.revokeObjectURL(o.src); return; }
       const d = other();
       ok = await new Promise(res => {
@@ -748,7 +758,7 @@ function saveSpot() {
   spotSaved = Date.now();
   const at = st.loaded === st.i ? Math.floor(audio.currentTime || 0) : 0;
   store.set('spot-' + CH, JSON.stringify({v: 3, ch: CH, date: EP.date, len: $('len').value, tempo: $('tempo').value, i: st.i, at, when: Date.now(),
-    items: prog.map(x => x.kind === 'talk' ? ['t', x.key] : ['s', x.t.sample ? '#' + x.t.file : x.t.key, x.mood, x.step ?? null, x.last ? 1 : 0])}));
+    items: prog.map(x => x.kind === 'talk' ? ['t', x.key] : x.kind === 'sig' ? ['g', x.w] : ['s', x.t.sample ? '#' + x.t.file : x.t.key, x.mood, x.step ?? null, x.last ? 1 : 0])}));
 }
 const clearSpot = () => store.set('spot-' + CH, '');
 function spotProgram() {      // 남긴 순서를 지금 곡들로 되살림. 곡 하나라도 없으면 null
@@ -758,6 +768,7 @@ function spotProgram() {      // 남긴 순서를 지금 곡들로 되살림. �
   let n = 0;
   for (const [k, key, mood, step, last] of sp.items) {
     if (k === 't') { if (!TALK[key]) return null; p.push({kind: 'talk', key, ...TALK[key]}); continue; }
+    if (k === 'g') { p.push(sigItem(key)); continue; }
     const t = String(key).startsWith('#') ? SAMPLE.find(x => x.file === key.slice(1)) : byKey.get(key);
     if (!t || (!t.sample && !t.fh && !t.url)) return null;
     const x = {kind: 'song', t, mood, n: ++n}; if (step != null) x.step = step; if (last) x.last = true; p.push(x);
@@ -766,7 +777,7 @@ function spotProgram() {      // 남긴 순서를 지금 곡들로 되살림. �
 }
 function resumeScreen() {
   const x = prog[st.startAt]; if (!x) return;
-  if (x.kind === 'talk') showTalk(x, 'Resume · ' + x.stop); else { showSong(x); $('nowLabel').textContent = `Resume · Track ${x.n}`; }
+  if (x.kind === 'talk') showTalk(x, 'Resume · ' + x.stop); else if (x.kind === 'sig') showSig(x, 'Resume · ' + x.stop); else { showSong(x); $('nowLabel').textContent = `Resume · Track ${x.n}`; }
   $('state').textContent = '재생을 누르면 듣던 자리에서 이어 들어요' + (st.seekAt ? ` (${mmss(st.seekAt)}부터)` : '') + '.';
   renderNeedle();
 }
@@ -810,13 +821,13 @@ function go(i, cross) {
   if (i < prog.length) saveSpot();
   if (i >= prog.length) return finish('방송이 끝났어요. 잘 자요.');
   const x = prog[i], tok = st.token;
-  if (x.kind === 'talk') showTalk(x); else showSong(x);
+  showItem(x);
   if (x.kind === 'talk' && !x.url) { quiet(); $('state').textContent = '이 꼭지의 목소리가 아직 없어요. 글을 읽고 「다음」을 눌러 주세요.'; return; }
   if (!st.playing) return;
-  const meta = x.kind === 'talk' ? {title: x.stop, artist: 'RADIODIO'} : {title: x.t.title, artist: x.t.sample ? '견본 연주곡' : (x.t.artist || '')};
-  if (pre && pre.x === x) { pre = null; preJob++; return playSrc(null, meta, cross && {talk: !!was && was.kind === 'talk'}); }
+  const meta = x.kind !== 'song' ? {title: x.stop, artist: 'RADIODIO'} : {title: x.t.title, artist: x.t.sample ? '견본 연주곡' : (x.t.artist || '')};
+  if (pre && pre.x === x) { pre = null; preJob++; return playSrc(null, meta, cross && {talk: !!was && was.kind === 'talk', sig: !!was && was.kind === 'sig'}); }
   preJob++; pre = null;
-  if (x.kind === 'talk') return playSrc({src: x.url}, meta);
+  if (x.kind !== 'song') return playSrc({src: x.kind === 'sig' ? srcOf(x) : x.url}, meta);
   openSong(x.t).then(o => { if (tok === st.token && st.playing) playSrc(o, meta); else if (o.own) URL.revokeObjectURL(o.src); },
     () => { if (tok !== st.token) return; note('열지 못함 ' + (i + 1)); $('state').textContent = `「${x.t.title}」을 열지 못해 다음으로 넘어가요.`; go(st.i + 1); });
 }
@@ -827,7 +838,7 @@ function playSrc(o, meta, cross) {
   const old = audio, d = other(), tok = st.token, x = prog[st.i];
   if (o) put(d, o.src, o.own);
   audio = d; st.loaded = st.i; st.handAt = Date.now(); st.retried = false; d._self = false;
-  tail = cross ? {d: old, talk: cross.talk} : null;
+  tail = cross ? {d: old, talk: cross.talk, sig: cross.sig} : null;
   if (st.seekNext) {
     const t = st.seekNext; st.seekNext = 0;
     const seek = () => { try { d.currentTime = Math.max(0, Math.min(t, (d.duration || t + 2) - 2)); } catch (e) {} };
@@ -845,7 +856,7 @@ function playSrc(o, meta, cross) {
     note(`${st.i + 1} 틀지 못함 ${e && e.name}`, true);
     if (!old.paused) old.pause();
     tail = null;
-    if (x.kind === 'song' && e && e.name === 'NotSupportedError') return go(st.i + 1);
+    if (x.kind !== 'talk' && e && e.name === 'NotSupportedError') return go(st.i + 1);
     $('state').textContent = '소리를 틀지 못했어요. 재생 단추를 한 번 더 눌러 주세요.'; st.playing = false; st.loaded = -1; setPlayIcon(); mediaState('paused');
   });
   if ('mediaSession' in navigator) { try { navigator.mediaSession.metadata = new MediaMetadata({...meta, album: 'RADIODIO'}); } catch (e) {} }
@@ -853,6 +864,14 @@ function playSrc(o, meta, cross) {
 function levelNow(x) {                // 말끝에 겹쳐 들어오는 곡은 말이 끝날 때까지 작게
   return Math.max(0, Math.min(1, (x.kind === 'talk' ? 1 : st.base * (tail && tail.talk ? 0.3 : 1)) * timerGain()));
 }
+function showSig(x, label) {
+  $('nowText').hidden = true; $('song').hidden = false;
+  $('nowLabel').textContent = label || x.stop;
+  $('sTitle').textContent = EP.title; $('sArtist').textContent = EP.corner; $('sChips').innerHTML = '';
+  st.base = 1; $('prog').style.width = 0;
+}
+const showItem = x => x.kind === 'talk' ? showTalk(x) : x.kind === 'sig' ? showSig(x) : showSong(x);
+const firstTalk = () => prog.find(x => x.kind === 'talk');
 function showSong(x) {
   const t = x.t;
   $('nowText').hidden = true; $('song').hidden = false;
@@ -867,23 +886,24 @@ function showSong(x) {
 function gainOf(t) { return Math.max(0.2, Math.min(1, Math.pow(10, (-21 - (t.rmsDb ?? -21)) / 20))); }
 
 const LEAD = () => document.hidden ? 1.8 : 1;   // 끝나기 몇 초 전에 다음을 겹칠지(화면이 꺼지면 소식이 드물게 와서 넉넉히)
+const leadOf = x => x.kind === 'sig' && prog[nextIdx()] && prog[nextIdx()].kind === 'talk' ? SIG_LEAD[CH] : LEAD();
 decks.forEach(el => {
   el.addEventListener('timeupdate', () => {
     if (el !== audio) return;
     if (st.playing && Date.now() - spotSaved > 5000) saveSpot();
     const d = audio.duration || 0, c = audio.currentTime, x = prog[st.i];
     if (!x || st.loaded !== st.i) return;
-    if (tail && c > 3) settled();
+    if (tail && c > (tail.sig ? 6 : 3)) settled();         // 여는 시그널의 꼬리는 말 밑에서 끝까지 사라지게
     let v = levelNow(x);
     if (st.i < 0) return;                          // 잠들기 타이머가 방금 끝냄
     if (x.kind === 'talk') { if (d) mark(c / d); }
     else {
       $('prog').style.width = d ? (c / d * 100) + '%' : 0;
       if (x.last && d) { const f = Math.min(25, d * 0.4); if (d - c < f) v *= Math.max(0, (d - c) / f); }
-      if (c > 30 && !x.counted && !x.t.sample) { x.counted = true; markPlayed(x.t.key); }
+      if (x.kind === 'song' && c > 30 && !x.counted && !x.t.sample) { x.counted = true; markPlayed(x.t.key); }
     }
     audio.volume = Math.max(0, Math.min(1, v));
-    if (st.playing && !tail && d > 8 && isFinite(d) && d - c <= LEAD() && nextIdx() < prog.length && pre && pre.from === st.i + 1) go(nextIdx(), true);
+    if (st.playing && !tail && d > 8 && isFinite(d) && d - c <= leadOf(x) && nextIdx() < prog.length && pre && pre.from === st.i + 1) go(nextIdx(), true);
   });
   el.addEventListener('ended', () => {
     if (el !== audio) { if (tail && tail.d === el) settled(); return; }
@@ -992,7 +1012,7 @@ function dropStart() {
 }
 function standbyScreen() {
   if (st.i >= 0 || !prog[0]) return;
-  showTalk(prog[0], '재생을 누르면 시작해요');
+  showTalk(firstTalk(), '재생을 누르면 시작해요');
   if (/여기서 시작해요|처음부터 시작해요/.test($('state').textContent)) $('state').textContent = '';
 }
 function jumpTo(i) {
@@ -1003,7 +1023,9 @@ function jumpTo(i) {
     if (st.startAt == null && pendingBuild) { pendingBuild = false; build(); }
     renderNeedle();
     const x = prog[i];
-    if (x.kind === 'talk') showTalk(x, i ? `Start here · ${x.stop}` : '재생을 누르면 시작해요');
+    if (!i) showTalk(firstTalk(), '재생을 누르면 시작해요');
+    else if (x.kind === 'talk') showTalk(x, `Start here · ${x.stop}`);
+    else if (x.kind === 'sig') showSig(x, `Start here · ${x.stop}`);
     else { showSong(x); $('nowLabel').textContent = `Start here · Track ${x.n}`; }
     $('state').textContent = i ? '재생을 누르면 여기서 시작해요.' : '재생을 누르면 처음부터 시작해요.';
     return;
@@ -1397,7 +1419,7 @@ async function loadEpisode(date) {
   if (st.i >= 0) finish('다른 회로 바꿨어요. 재생을 누르면 처음부터 시작해요.');
   dropStart();
   build();
-  if (st.startAt != null) resumeScreen(); else showTalk(prog[0], '재생을 누르면 시작해요');
+  if (st.startAt != null) resumeScreen(); else showTalk(firstTalk(), '재생을 누르면 시작해요');
   restoreVoices();
 }
 $('past').addEventListener('click', e => { const b = e.target.closest('button[data-date]'); if (b && (!EP || b.dataset.date !== EP.date)) loadEpisode(b.dataset.date); });
