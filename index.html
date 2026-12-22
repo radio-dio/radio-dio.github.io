@@ -595,9 +595,8 @@ function choose() {
   return {m, s: sl};
 }
 
-// 시그널 음악(signal/): 여는 것은 맨 앞에서 끝이 첫 이야기 밑으로 깔리고, 닫는 것은 Night는 마지막 인사 바로 뒤(잠들 무렵 다시 깨우지 않게), Drive는 맨 끝
+// 시그널 음악(signal/): 여는 것은 맨 앞에서 다 잦아든 뒤 첫 이야기로 넘어가고, 닫는 것은 Night는 마지막 인사 바로 뒤(잠들 무렵 다시 깨우지 않게), Drive는 맨 끝
 const SIG = {night: {open: 'signal/night-open.mp3', close: 'signal/night-close.mp3'}, drive: {open: 'signal/drive-open.mp3', close: 'signal/drive-close.mp3'}};
-const SIG_LEAD = {night: 4.5, drive: 3.8};      // 여는 시그널이 끝나기 몇 초 전에 말이 들어올지
 const sigItem = w => ({kind: 'sig', w, file: SIG[CH][w], stop: w === 'open' ? 'Sign-on' : 'Sign-off'});
 function addSignals(p) {
   p.unshift(sigItem('open'));
@@ -886,7 +885,6 @@ function showSong(x) {
 function gainOf(t) { return Math.max(0.2, Math.min(1, Math.pow(10, (-21 - (t.rmsDb ?? -21)) / 20))); }
 
 const LEAD = () => document.hidden ? 1.8 : 1;   // 끝나기 몇 초 전에 다음을 겹칠지(화면이 꺼지면 소식이 드물게 와서 넉넉히)
-const leadOf = x => x.kind === 'sig' && prog[nextIdx()] && prog[nextIdx()].kind === 'talk' ? SIG_LEAD[CH] : LEAD();
 decks.forEach(el => {
   el.addEventListener('timeupdate', () => {
     if (el !== audio) return;
@@ -903,7 +901,7 @@ decks.forEach(el => {
       if (x.kind === 'song' && c > 30 && !x.counted && !x.t.sample) { x.counted = true; markPlayed(x.t.key); }
     }
     audio.volume = Math.max(0, Math.min(1, v));
-    if (st.playing && !tail && d > 8 && isFinite(d) && d - c <= leadOf(x) && nextIdx() < prog.length && pre && pre.from === st.i + 1) go(nextIdx(), true);
+    if (st.playing && !tail && d > 8 && isFinite(d) && d - c <= LEAD() && nextIdx() < prog.length && pre && pre.from === st.i + 1) go(nextIdx(), true);
   });
   el.addEventListener('ended', () => {
     if (el !== audio) { if (tail && tail.d === el) settled(); return; }

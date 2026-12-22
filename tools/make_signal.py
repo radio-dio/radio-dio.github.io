@@ -8,14 +8,14 @@ def n(s): return P[s[:-1]]+12*(int(s[-1])+1)
 UNEVEN=[(45,4),(48,2.6),(51,2),(55,3),(57,2),(59,1),(63,3),(65,-1),(67,-2),(71,2),(74,0),(75,-1),(85,-4.5),(127,-2)]
 def even(p): return next(d for top,d in UNEVEN if p<top)-(1 if p<60 else 0)
 class Song:
-    def __init__(s,bpm,seed=1): s.q=60/bpm; s.ev=[]; s.r=random.Random(seed); s.piano=None
+    def __init__(s,bpm,seed=1): s.q=60/bpm; s.ev=[]; s.r=random.Random(seed); s.piano=None; s.o=0      # o: 전주 길이(박). 전주의 음은 음수 박에 적는다
     def inst(s,ch,prog,vol=100,pan=64,rev=50,cho=0):
         if prog==0 and ch!=9: s.piano=ch
         if ch!=9: s.ev.append((0,0,mido.Message('program_change',channel=ch,program=prog)))
         for c,v in((7,vol),(10,pan),(91,rev),(93,cho)): s.ev.append((0,1,mido.Message('control_change',channel=ch,control=c,value=v)))
-    def cc(s,ch,beat,c,v): s.ev.append((max(0,beat*s.q),1,mido.Message('control_change',channel=ch,control=c,value=int(v))))
+    def cc(s,ch,beat,c,v): s.ev.append((max(0,(beat+s.o)*s.q),1,mido.Message('control_change',channel=ch,control=c,value=int(v))))
     def note(s,ch,beat,p,dur,vel,hum=.008):
-        t=max(0,beat*s.q+s.r.uniform(-hum,hum)); p=n(p) if isinstance(p,str) else p
+        t=max(0,(beat+s.o)*s.q+s.r.uniform(-hum,hum)); p=n(p) if isinstance(p,str) else p
         if s.piano==ch: vel*=10**(-even(p)/40)
         v=max(1,min(127,int(vel+s.r.uniform(-3,3))))
         s.ev+=[(t,3,mido.Message('note_on',channel=ch,note=p,velocity=v)),(t+dur*s.q,2,mido.Message('note_off',channel=ch,note=p))]
@@ -25,17 +25,18 @@ class Song:
             for i in range(k): s.cc(ch,b0+(b1-b0)*i/k,11,v0+(v1-v0)*i/k)
     def pedal(s,ch,beats):
         for b in beats: s.cc(ch,b-.04,64,0); s.cc(ch,b+.06,64,127)
-    def render(s,name,secs,fade,lufs,room=.75,wet=.5,eq=''):
+    def render(s,name,secs,fade,lufs,room=.75,wet=.5,eq='',fin=0,head=0):
+        # fin: 떠오르는 시간(초), head: 앞에 두는 쉼(초). 라디오는 말이 끝나기 1~1.8초 전에 다음 소리를 틀기 시작하므로 쉼을 파일에 넣는다
         m=mido.MidiFile(ticks_per_beat=1000); tr=mido.MidiTrack(); m.tracks.append(tr); tr.append(mido.MetaMessage('set_tempo',tempo=1000000)); last=0
         for t,_,e in sorted(s.ev,key=lambda x:(x[0],x[1])):
             k=round(t*1000); tr.append(e.copy(time=k-last)); last=k
         tr.append(mido.Message('note_off',channel=15,note=0,time=max(0,round(secs*1000)+500-last)))
         m.save(name+'.mid')
         subprocess.run(['fluidsynth','-ni','-q','-g','.6','-r','44100','-o','synth.reverb.active=1','-o',f'synth.reverb.room-size={room}','-o','synth.reverb.damp=.35','-o',f'synth.reverb.level={wet}','-o','synth.reverb.width=.9','-F',name+'.wav',SF,name+'.mid'],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-        af=f'atrim=0:{secs},{eq}afade=t=out:st={secs-fade}:d={fade}:curve=qsin'
+        af=f'atrim=0:{secs},{eq}afade=t=out:st={secs-fade}:d={fade}:curve=hsin'+(f',afade=t=in:st=0:d={fin}:curve=qsin' if fin else '')
         e=subprocess.run(['ffmpeg','-hide_banner','-i',name+'.wav','-af',af+',ebur128','-f','null','-'],capture_output=True,text=True).stderr
         g=lufs-float(re.findall(r'I:\s+(-?[\d.]+) LUFS',e)[-1])
-        subprocess.run(['ffmpeg','-loglevel','error','-y','-i',name+'.wav','-af',af+f',volume={g}dB,alimiter=limit=0.84:level=0','-b:a','160k',name+'.mp3'],check=True)
+        subprocess.run(['ffmpeg','-loglevel','error','-y','-i',name+'.wav','-af',af+f',volume={g}dB,alimiter=limit=0.84:level=0'+(f',adelay={int(head*1000)}:all=1' if head else ''),'-b:a','160k',name+'.mp3'],check=True)
         print(name,secs,'초 gain %.1f'%g)
 
 def arp(s,ch,b,ps,step,vel,hold):
@@ -57,9 +58,10 @@ def night_open():
     line(s,0,4,[('A5',2.5,8),('F#5',.5,-4),('E5',1,-4)],62)
     line(s,0,8,[('G5',1.5,4),('F#5',.5,-2),('E5',1,-4),('D5',1,-8)],60)
     s.note(0,12.1,'F#5',5,50); s.note(0,14.6,'A5',3,36); s.note(0,15.1,'E5',3,30)
-    s.render('night-open',17,6,-23,eq='treble=g=-3:f=5000,')
+    s.render('night-open',16,4.6,-23,eq='treble=g=-3:f=5000,')
 def night_close():
-    s=Song(56,4); s.inst(0,0,100,64,84)
+    s=Song(56,4); s.inst(0,0,100,64,84); s.o=3
+    s.pedal(0,[-2.9]); arp(s,0,-2.9,['E2','B2','G3','B3','D4','B3'],.5,42,3)
     s.pedal(0,[.3,4,8])
     arp(s,0,.3,['E2','B2','G3','D4'],.5,40,3.5); arp(s,0,2.5,['B3','G3','D3'],.5,30,1.4)
     arp(s,0,4,['G2','D3','Bb3','E4'],.5,40,3.8); arp(s,0,6,['D4','Bb3','G3'],.5,28,1.8)
@@ -67,7 +69,7 @@ def night_close():
     line(s,0,1,[('A5',1,4),('E5',.5,0),('D5',1.5,0)],56)
     line(s,0,4,[('G5',1.5,2),('E5',.5,-4),('D5',1,-6),('Bb4',1,-6)],54)
     s.note(0,8.15,'A4',3,46); s.note(0,10.3,'D5',5,40); s.note(0,12,'F#5',4,28); s.note(0,12.6,'A5',4,22)
-    s.render('night-close',17,6.5,-25,eq='treble=g=-4:f=4500,')
+    s.render('night-close',20,6.5,-25,eq='treble=g=-4:f=4500,',fin=3.4,head=2.6)
 
 # ---------- Drive: 미드 템포 시티팝 ----------
 CH={'G':(['F#3','A3','B3','D4'],'G1'),'A':(['F#3','G3','B3','C#4'],'A1'),'F#':(['E3','A3','C#4','E4'],'F#1'),'B':(['D3','F#3','A3','C#4'],'B1'),
@@ -110,48 +112,52 @@ def drive_open():
     lead(s,o+8.5,[('A4',.5),('D5',.5),('E5',.75),('D5',.75),('F#5',1.4,6)]); hits(s,o+11.5,'E',84)
     lead(s,o+12.5,[('G5',.5),('F#5',.5),('E5',.75),('D5',.75),('C#5',.5),('E5',.5),('F#5',3,4)])
     for i,p in enumerate(['A5','C#6','E6','A6']): s.note(6,o+17+i*.25,p,3,60)
-    s.render('drive-open',14.5,4.2,-19,.5,.35)
+    s.render('drive-open',13.8,3.9,-19,.5,.35)
 def drive_close():
-    s=Song(102,6); band(s); o=0
+    s=Song(102,6); band(s); o=0; s.o=4
+    bar(s,-4,['D'])
     bar(s,o,['G'],crash=True); bar(s,o+4,['F#','B']); bar(s,o+8,['E','A'],fill=True); last(s,o+12)
     lead(s,o+.5,[('A4',.5),('D5',.5),('E5',.75),('D5',.75),('A5',1.4,8)])
     lead(s,o+4.5,[('A5',.5),('E5',.5),('D5',1),('C#5',.5),('A4',1.4)]); hits(s,o+7.5,'E',84)
     lead(s,o+8.5,[('B4',.5),('D5',.5),('E5',.75),('F#5',.75),('E5',.5),('C#5',.5),('D5',4,4)])
     for i,p in enumerate(['A5','C#6','E6','F#6','A6']): s.note(6,o+13+i*.25,p,4,58)
-    s.render('drive-close',13,5,-19,.55,.4)
+    s.render('drive-close',15.4,5,-19,.55,.4,fin=2.6,head=2.6)
 
-# ---------- 공간: 춥지만 따뜻하게(작가). 3음을 뺀 빈 나단조 화음으로 차갑게 열고, 첼로가 받치는 라장조로 데워 끝낸다.
-# 선율은 가운데 음역(시~시)에서만. 시에서 뛰는 폭이 2도-5도-6도-8도로 넓어지고(방이 넓어지고), 닫을 때는 거꾸로 좁아진다 ----------
-SOFT='lowpass=f=3200:p=1,treble=g=-5:f=2200,bass=g=1.5:f=180,'
+# ---------- 공간: 춥지만 따뜻하게, 조금 밝고 조금 아련하게. 옛날 샹송·재즈 발라드처럼(작가: 「붉은 돼지」 음악 같은 느낌. 선율은 새로 씀)
+# 베이스가 레-도#-시-라-솔로 한 계단씩 내려가고, 솔장조가 솔단조로 흐려졌다가 돌아온다 ----------
+SOFT='lowpass=f=4200:p=1,treble=g=-3.5:f=2400,bass=g=1.5:f=180,'
 def strings(s,chs,pts):
-    s.inst(1,49,70,64,80); s.inst(2,42,88,80,70); s.inst(3,41,54,46,75)      # 느린 현, 첼로, 비올라
+    s.inst(1,49,66,64,80); s.inst(2,42,86,80,70); s.inst(3,41,50,46,75)      # 느린 현, 첼로, 비올라
     for b,d,lo,hi in chs:
         s.note(2,b,lo,d+.1,60,.0)
         for p in hi: s.note(1,b,p,d+.15,56,.0)
         s.note(3,b,hi[-1],d+.1,48,.0)
     for c in(1,2,3): s.swell(c,pts)
+def left(s,chs,vel):      # 왼손: 낮은음 하나, 그 위로 벌린 화음을 천천히
+    for b,d,lo,hi in chs:
+        s.note(0,b,lo,d,vel+2)
+        for k,p in enumerate(hi): s.note(0,b+.5+.5*(k%3),p,max(.6,d-.5-.5*k),vel-6-k)
 def space_open():
-    s=Song(66,8); s.inst(0,0,110,60,58)
-    strings(s,[(0,4,'B2',['F#3','B3']),(4,2,'G2',['D3','B3']),(6,2,'F#2',['D3','A3']),(8,2,'E2',['B2','G3']),(10,2,'G2',['D3','B3']),(12,2,'A2',['E3','G3']),(14,2,'A2',['E3','A3']),(16,7,'D2',['A2','F#3','A3'])],
-            [(0,34),(4,54),(9,86),(13,78),(16.5,90),(21,50)])
-    s.pedal(0,[.2,4,6,8,10,12,14,16])
-    for b,ps in((.2,['B2','F#3']),(2,['B2','F#3']),(4,['G2','D3','B3']),(6,['F#2','D3','A3']),(8,['E2','B2','G3']),(10,['G2','D3','B3']),(12,['A2','E3','G3']),(14,['A2','E3']),(16,['D2','A2','F#3','A3'])): arp(s,0,b,ps,.5,38,2.2 if b<16 else 6)
-    line(s,0,.5,[('B3',.5),('C#4',1,2),('B3',.5),('F#4',1.5,3)],54)
-    line(s,0,4,[('B3',.5),('G4',1.5,5),('F#4',1),('D4',1,-3)],56)
-    line(s,0,8,[('B3',.5),('B4',1.5,7),('A4',.5,2),('G4',.5),('F#4',.5,-2),('G4',.5,-2)],57)
-    line(s,0,12,[('E4',1),('G4',1,2),('F#4',1.25),('E4',.75,-5)],53)
-    s.note(0,16.1,'D4',6,50); s.note(0,18,'F#4',4,36)
-    s.render('space-open',19.5,5,-22,.7,.45,SOFT)
+    s=Song(62.5,8); s.inst(0,0,78,60,62)
+    ch=[(.1,1.9,'D3',['A3','C#4']),(2,2,'C#3',['Bb3','E4']),(4,2,'B2',['F#3','D4']),(6,2,'A2',['F#3','C4']),(8,2,'G2',['D3','B3']),(10,2,'G2',['D3','Bb3']),(12,2,'E2',['D3','G3']),(14,2,'A2',['G3','C#4']),(16,8,'D2',['A2','F#3','A3'])]
+    strings(s,[(0 if b<1 else b,d,lo,hi) for b,d,lo,hi in ch],[(0,36),(4,54),(9,84),(13,74),(16.5,86),(21,48)])
+    s.pedal(0,[.1,2,4,6,8,10,12,14,16]); left(s,ch,40)
+    line(s,0,.5,[('A3',.5,-4),('D4',.5),('E4',.5,2),('F#4',1.25,5),('E4',.25,-3),('C#4',.5,-3)],54)
+    line(s,0,4,[('B3',.5,-3),('D4',.5),('F#4',.5,2),('A4',1.75,6),('G4',.25,-2),('F#4',.5,-3)],55)
+    line(s,0,8,[('G4',.33),('B4',.33,3),('D5',1.34,8),('Bb4',1.25,1),('A4',.25,-3),('G4',.5,-4)],56)
+    line(s,0,12,[('F#4',.5,-3),('G4',.5),('B4',.8,4),('A4',.3,-1),('F#4',1,-2),('E4',.95,-5)],53)
+    s.note(0,16.12,'D4',6,49); s.note(0,18,'A4',4,35); s.note(0,18.66,'E5',4,27)
+    s.render('space-open',19.6,4.6,-22,.7,.45,SOFT)
 def space_close():
-    s=Song(60,9); s.inst(0,0,110,60,62)
-    strings(s,[(0,4,'B2',['F#3','B3']),(4,4,'G2',['D3','B3']),(8,2,'E2',['B2','G3']),(10,2,'A2',['E3','G3']),(12,9,'D2',['A2','F#3','A3'])],
-            [(0,40),(4,68),(8,80),(12.5,90),(19,46)])
-    s.pedal(0,[.2,2,4,6,8,10,12])
-    for b,ps in((.2,['B2','F#3']),(2,['B2','F#3']),(4,['G2','D3','B3']),(6,['G2','D3']),(8,['E2','B2','G3']),(10,['A2','E3','G3']),(12,['D2','A2','F#3','A3'])): arp(s,0,b,ps,.5,36,2.2 if b<12 else 7)
-    line(s,0,.5,[('B3',.5),('B4',1.5,5),('A4',.5),('F#4',1,-2)],53)
-    line(s,0,4,[('B3',.5),('G4',1.5,3),('F#4',1),('D4',1,-3)],53)
-    line(s,0,8,[('B3',.5),('F#4',1.5,1),('B3',.5,-2),('C#4',1.3,-3)],50)
-    s.note(0,12.1,'D4',7,48); s.note(0,14.4,'F#4',5,30)
-    s.render('space-close',19.5,6.5,-23,.7,.45,SOFT)
+    s=Song(57,9); s.inst(0,0,78,60,66); s.o=3
+    s.pedal(0,[-2.9]); arp(s,0,-2.9,['G2','D3','B3','D4','B3','D3'],.5,38,3)
+    ch=[(.1,1.9,'G2',['D3','B3']),(2,2,'G2',['D3','Bb3']),(4,2,'F#2',['D3','A3']),(6,2,'B2',['A3','Eb4']),(8,2,'E2',['D3','G3']),(10,2.1,'A2',['G3','C#4']),(12.1,9,'D2',['A2','F#3','A3'])]
+    strings(s,[(-3 if b<1 else b,5 if b<1 else d,lo,hi) for b,d,lo,hi in ch],[(-3,50),(0,48),(4,66),(7,78),(12.5,84),(19,44)])
+    s.pedal(0,[.1,2,4,6,8,10,12.1]); left(s,ch,38)
+    line(s,0,.5,[('G4',.5,-3),('B4',.5),('D5',.5,4),('Bb4',1.25,3),('A4',.25,-3),('G4',.5,-3)],53)
+    line(s,0,4,[('A4',1.25,3),('F#4',.25,-3),('D4',.5,-2),('Eb4',.5,-2),('F#4',.5),('A4',1,3)],53)
+    line(s,0,8,[('G4',1.25,2),('F#4',.25,-3),('E4',.5,-2),('B3',.5,-4),('D4',.6,-2),('C#4',.95,-3)],51)
+    s.note(0,12.25,'D4',7,47); s.note(0,14.4,'A4',5,32); s.note(0,15.1,'E5',5,25)
+    s.render('space-close',23.4,6,-23,.7,.45,SOFT,fin=3.4)
 if __name__=='__main__':
     for f in(night_open,night_close,drive_open,drive_close,space_open,space_close): f()
