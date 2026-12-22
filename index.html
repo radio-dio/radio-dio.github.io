@@ -774,7 +774,10 @@ function spotProgram() {      // 남긴 순서를 지금 곡들로 되살림. �
     const x = {kind: 'song', t, mood, n: ++n}; if (step != null) x.step = step; if (last) x.last = true; p.push(x);
   }
   const c = p.findIndex(x => x.kind === 'sig' && x.w === 'close'), k = lastTalk(p);
-  if (c > k + 1 && sp.i <= k) p.splice(k + 1, 0, ...p.splice(c, 1));      // 예전에 남긴 Drive 순서(시그널이 맨 끝)
+  if (c > k + 1) {                                 // 예전에 남긴 Drive 순서(시그널이 맨 끝): 마지막 말 바로 뒤로. 듣던 곡은 그대로 가리키게
+    p.splice(k + 1, 0, ...p.splice(c, 1));
+    if (sp.i === c) sp.i = k + 1; else if (sp.i > k && sp.i < c) sp.i++;
+  }
   return {p, sp};
 }
 function resumeScreen() {
@@ -1454,6 +1457,24 @@ document.querySelectorAll('.bandsw button').forEach(b => b.addEventListener('cli
 }));
 loadChannel();
 checkStore(true);
+// 새 판이 올라왔으면 스스로 새로 연다(크롬이 예전 화면을 10분쯤 기억함). 방송을 시작했거나 목소리를 만드는 중이면 건드리지 않음
+let page = null, looked = 0;
+async function freshen() {
+  if (Date.now() - looked < 60000) return;
+  looked = Date.now();
+  try {
+    const url = location.pathname, get = async cache => { const r = await fetch(url, {cache}); return r.ok ? r.text() : null; };
+    if (page == null) page = await get('force-cache');
+    const now = await get('no-cache');
+    if (!page || !now || now === page || st.i >= 0 || st.playing || making) return;
+    const mark = String(now.length) + dice(now);
+    if (sessionStorage.getItem('fresh') === mark) return;      // 같은 판으로 두 번 새로 열지 않음
+    sessionStorage.setItem('fresh', mark);
+    location.reload();
+  } catch (e) {}
+}
+freshen();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) freshen(); });
 }
 </script>
 </body>
