@@ -422,7 +422,7 @@ async function tts(text, key) {
 }
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-let making = null;
+let making = null, voiceFail = '';
 // 이 폰에 남긴 적이 있는 것(localStorage)과 지금 남아 있는 것(IndexedDB)을 견주어, 지워졌는지 안다
 let storeOK = null, storeNote = '';
 const had = () => { try { return JSON.parse(store.get('had') || '{}'); } catch (e) { return {}; } };
@@ -467,7 +467,7 @@ async function makeVoices() {
           break;
         } catch (e) {
           if (e.kind === 'minute' && attempt < 2) { await sleep((+e.retry || 30) * 1000); continue; }
-          $('makeState').textContent = e.message; $('make').disabled = false;
+          voiceFail = e.kind; $('makeState').textContent = e.message; $('make').disabled = false;
           if (e.kind === 'key') { $('keyBox').hidden = false; $('keyFound').hidden = true; window.openPanel && openPanel('p-voice'); }
           return false;
         }
@@ -706,7 +706,7 @@ async function prefetch(from) {
   const job = ++preJob, list = prog; pre = null;
   for (let j = from; j < list.length; j++) {
     const x = list[j];
-    if (x.kind === 'talk' && !x.url) return;
+    if (x.kind === 'talk' && !x.url) { if (st.mute) continue; return; }
     let ok = false;
     try {
       const o = x.kind === 'talk' ? {src: x.url, own: false} : await openSong(x.t);
@@ -800,6 +800,7 @@ function mark(frac) {      // 목소리가 지금 어느 문장쯤인지 길이 
 
 // 다음 순서로. cross: 앞 소리가 끝나 갈 때 겹쳐서 넘어감
 function go(i, cross) {
+  while (st.mute && prog[i] && prog[i].kind === 'talk' && !prog[i].url) i++;   // 목소리를 못 만든 날은 음악만
   st.token++;
   const was = prog[st.i];
   st.i = i; st.loaded = -1;
@@ -961,15 +962,18 @@ $('play').addEventListener('click', async () => {
     $('state').textContent = '이 폰에 목소리를 남길 수 없어서 저절로 만들지 않았어요. 「목소리 만들기」를 누르면 이번에만 만들어요.';
     return;
   }
+  if (st.i < 0) st.mute = false;
   if (st.i < 0 && !attachVoices()) {               // 목소리가 없으면 먼저 만든다
     $('nowLabel').textContent = '먼저 목소리를 만들고 있어요';
     $('state').textContent = '이야기 꼭지를 제미나이 목소리로 만드는 중이에요. 꼭지마다 30초쯤 걸려요.';
+    voiceFail = '';
     const ok = await makeVoices();
-    if (!ok) { $('state').textContent = $('makeState').textContent; return; }
+    if (!ok && ['day', 'minute', 'net', 'other'].includes(voiceFail) && mine.length) { st.mute = true; attachVoices(); }   // 한도·인터넷 문제면 있는 목소리와 음악으로
+    else if (!ok) { $('state').textContent = $('makeState').textContent; return; }
   }
   st.playing = true; setPlayIcon();
   const m = +$('timer').value; if (m && !st.endAt) st.endAt = Date.now() + m * 60000;
-  $('state').textContent = '재생 중이에요. 화면을 꺼도 이어집니다.';
+  $('state').textContent = st.mute ? $('makeState').textContent + ' 목소리가 없는 꼭지는 건너뛰고 틀어요.' : '재생 중이에요. 화면을 꺼도 이어집니다.';
   if (st.i < 0) { const at = st.startAt ?? 0; st.startAt = null; st.seekNext = st.seekAt; st.seekAt = 0; return go(at); }
   if (st.loaded === st.i) audio.play().then(() => { mediaState('playing'); note('다시 재생'); if (!tail) prefetch(st.i + 1); }, () => {}); else go(st.i);
 });
