@@ -406,15 +406,16 @@ async function ttsOnce(text, key, model, variant) {
 }
 // 맞는 요청 형식과 모델을 찾아 한 번 만들기 (찾은 것은 기억)
 async function tts(text, key) {
-  let mi = Math.max(0, MODELS.indexOf(store.get('model'))), vi = +(store.get('variant') || 0);
+  let mi = Math.max(0, MODELS.indexOf(store.get('model'))), vi = +(store.get('variant') || 0), spare = false;
   for (let tries = 0; tries < 4; tries++) {
     try {
       const blob = await ttsOnce(text, key, MODELS[mi], vi);
-      store.set('model', MODELS[mi]); store.set('variant', vi);
+      if (!spare) store.set('model', MODELS[mi]); store.set('variant', vi);
       return blob;
     } catch (e) {
       if (e.kind === 'schema' && vi === 0) { vi = 1; continue; }
       if (e.kind === 'model' && mi < MODELS.length - 1) { mi++; continue; }
+      if (e.kind === 'day' && mi < MODELS.length - 1) { mi++; spare = true; continue; }   // 한도는 모델마다 따로라 가벼운 모델로 이어서
       if (e.kind === 'schema') throw new TTSError('other', '제미나이가 요청을 받지 않았어요: ' + e.message.slice(0, 120));
       throw e;
     }
@@ -514,7 +515,7 @@ const sum = a => a.reduce((x, t) => x + (t.dur || 0), 0);
 const sentences = p => p.split(/(?<=[.?!])\s+/).filter(Boolean);
 const estimate = paras => paras.reduce((a, p) => a + (p.match(/[가-힣]/g) || []).length / 4.6 + sentences(p).length * 0.5 + 1, 1.5);
 /* 방송 길이에 따라 이야기 꼭지를 늘린다: 30분 넷, 45분 다섯, 1시간 일곱 */
-const talkKeys = () => { const L = +$('len').value; return !EP ? [] : CH === 'drive' ? EP.talks.map(t => t.key) : EP.talks.filter(t => t.key !== 'close' && (t.from || 0) <= L).map(t => t.key); };
+const talkKeys = () => { const L = +$('len').value; return !EP ? [] : CH === 'drive' ? EP.talks.filter(t => (t.from || 0) <= L).map(t => t.key) : EP.talks.filter(t => t.key !== 'close' && (t.from || 0) <= L).map(t => t.key); };
 const talkSec = () => !EP ? 0 : (CH === 'drive' ? talkKeys() : talkKeys().concat('close')).reduce((a, k) => a + (voiceMem[cacheKey(TALK[k])]?.dur || estimate(TALK[k].paras)) + 1.5, 0);
 
 /* ---------- 선곡 기준: 요즘 안 나온 곡 → 그날 이야기의 분위기 → 우연. 한 방송에 같은 가수는 되도록 한 번 ---------- */
@@ -551,16 +552,17 @@ function rank(list, center, avoid) {
 
 /* 앞의 2/3는 고른 템포(빠른·미드·느린), 뒤의 1/3은 느린 곡. 느린 템포를 고르면 처음부터 끝까지 느린 곡.
    늘어나는 시간은 이야기 꼭지 하나 남짓과 나머지 음악으로 채운다. */
+const GAP_SONGS = 2;                   // 이야기와 이야기 사이에는 두 곡까지
 function choose() {
   const pool = mine.filter(t => t.bpm && !t.err && t.dur >= 45 && t.dur <= 720), mode = $('tempo').value;   // 효과음·긴 모음 파일은 뺀다
   const mains = mode === 'fast' ? rank(pool.filter(t => t.bpm > HI), 122)
               : mode === 'slow' ? rank(pool.filter(t => t.bpm < LO), 68)
               : rank(pool.filter(t => t.bpm >= LO && t.bpm <= HI), 95);
   const slows = mode === 'slow' ? mains : rank(pool.filter(t => t.bpm < LO), 68, mains.slice(0, 12).map(t => (t.artist || '').trim().toLowerCase()).filter(Boolean));
-  const target = +$('len').value * 60, talk = talkSec();
+  const target = +$('len').value * 60, talk = talkSec(), most = GAP_SONGS * talkKeys().length;
   if (CH === 'drive') {                              // 음악이 바탕: 고른 템포로 끝까지, 마무리 없음
     let pickN = 0, bestErr = Infinity;
-    for (let n = 1; n <= Math.min(80, mains.length); n++) {
+    for (let n = 1; n <= Math.min(most, mains.length); n++) {
       const tot = talk + sum(mains.slice(0, n)), err = Math.abs(tot - target) + (tot > target + 180 ? 600 : 0);
       if (err < bestErr) { bestErr = err; pickN = n; }
     }
@@ -569,7 +571,7 @@ function choose() {
   }
   let best = null;
   for (let n = 3; n <= 40; n++) {
-    const nm = Math.round(n * 2 / 3), ns = n - nm;
+    const nm = Math.min(most, Math.round(n * 2 / 3)), ns = n - nm;
     let m, sl;
     if (mode === 'slow') { if (n > slows.length) break; const pick = slows.slice(0, n).sort((a, b) => b.bpm - a.bpm); m = pick.slice(0, nm); sl = pick.slice(nm); }
     else { if (nm > mains.length || ns > slows.length) continue; m = mains.slice(0, nm); sl = slows.slice(0, ns); }
@@ -745,13 +747,13 @@ function saveSpot() {
   if (st.i < 0 || !EP || !prog.length) return;
   spotSaved = Date.now();
   const at = st.loaded === st.i ? Math.floor(audio.currentTime || 0) : 0;
-  store.set('spot-' + CH, JSON.stringify({ch: CH, date: EP.date, len: $('len').value, tempo: $('tempo').value, i: st.i, at, when: Date.now(),
+  store.set('spot-' + CH, JSON.stringify({v: 2, ch: CH, date: EP.date, len: $('len').value, tempo: $('tempo').value, i: st.i, at, when: Date.now(),
     items: prog.map(x => x.kind === 'talk' ? ['t', x.key] : ['s', x.t.sample ? '#' + x.t.file : x.t.key, x.mood, x.step ?? null, x.last ? 1 : 0])}));
 }
 const clearSpot = () => store.set('spot-' + CH, '');
 function spotProgram() {      // 남긴 순서를 지금 곡들로 되살림. 곡 하나라도 없으면 null
   let sp; try { sp = JSON.parse(store.get('spot-' + CH) || store.get('spot') || 'null'); } catch (e) { return null; }   // 'spot': 채널마다 나누기 전
-  if (!sp || sp.ch !== CH || !EP || sp.date !== EP.date || Date.now() - sp.when > SPOT_KEEP || !(sp.i >= 0 && sp.i < sp.items.length)) return null;
+  if (!sp || sp.v !== 2 || sp.ch !== CH || !EP || sp.date !== EP.date || Date.now() - sp.when > SPOT_KEEP || !(sp.i >= 0 && sp.i < sp.items.length)) return null;
   const byKey = new Map(mine.map(t => [t.key, t])), p = [];
   let n = 0;
   for (const [k, key, mood, step, last] of sp.items) {
