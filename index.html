@@ -47,11 +47,13 @@ button{cursor:pointer}
 .lamp.on i{background:var(--rose);box-shadow:0 0 10px var(--rose),0 0 2px #fff}
 .lamp.on{color:var(--rose)}
 .bandrow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 2px 12px}
-.bandsw{display:inline-grid;grid-template-columns:1fr 1fr;background:#0f1630;border:1px solid var(--line);border-radius:99px;padding:3px;box-shadow:inset 0 2px 5px #0008}
-.bandsw button{border:0;background:none;color:var(--mute);font:500 13px var(--font-mono);padding:0 16px;min-height:40px;border-radius:99px;transition:background .3s,color .3s}
+.bandsw{display:inline-grid;grid-template-columns:repeat(3,1fr);background:#0f1630;border:1px solid var(--line);border-radius:99px;padding:3px;box-shadow:inset 0 2px 5px #0008}
+.bandsw button{border:0;background:none;color:var(--mute);font:500 13px var(--font-mono);padding:0 clamp(9px,3.4vw,16px);min-height:40px;border-radius:99px;transition:background .3s,color .3s}
 .bandsw button[aria-pressed=true]{background:var(--rose);color:#14202a}
 :root[data-ch=drive]{--rose:#7fd1c2;--rose2:#4fa597}
 :root[data-ch=drive] #play{background:radial-gradient(circle at 40% 35%,#b9ece3,var(--rose) 60%,#58b3a4)}
+:root[data-ch=space]{--rose:#c3b5ee;--rose2:#8b7cc4}
+:root[data-ch=space] #play{background:radial-gradient(circle at 40% 35%,#e4dcfb,var(--rose) 60%,#9d8dd2)}
 .grille{height:34px;border-radius:12px;margin-bottom:12px;background:radial-gradient(circle,#0b1020 1.7px,transparent 2.2px) 3px 3px/9px 9px,linear-gradient(#2a3864,#222e54);box-shadow:inset 0 2px 6px #0007}
 /* 다이얼 창 */
 .dialwin{background:linear-gradient(#0f1630,#18213d);border:1px solid var(--line);border-radius:14px;padding:2px 6px;box-shadow:inset 0 3px 10px #0009}
@@ -103,7 +105,7 @@ button{cursor:pointer}
 <main class="radio" aria-label="RADIODIO">
   <div class="plate"><span class="brand">RADIODIO</span></div>
   <div class="grille" aria-hidden="true"></div>
-  <div class="bandrow"><div class="bandsw" role="group" aria-label="채널"><button data-ch="night" aria-pressed="true">Night</button><button data-ch="drive" aria-pressed="false">Drive</button></div><span class="lamp" id="lamp"><i></i><span id="lampText">Standby</span></span></div>
+  <div class="bandrow"><div class="bandsw" role="group" aria-label="채널"><button data-ch="night" aria-pressed="true">Night</button><button data-ch="drive" aria-pressed="false">Drive</button><button data-ch="space" aria-pressed="false">Space</button></div><span class="lamp" id="lamp"><i></i><span id="lampText">Standby</span></span></div>
   <div class="dialwin"><div class="dial" id="dial"><div class="scale"></div><div id="needle"></div></div></div>
   <div id="now" aria-live="polite">
     <div id="sub">RADIODIO</div>
@@ -292,9 +294,10 @@ const store = {
 /* ---------- 대본: episodes/날짜.json 에서 읽는다 ----------
    talks: open, 본 꼭지들, from 45 / from 60 연장 꼭지, close. 곡 소개 없이 본 이야기만. */
 let EP = null, TALK = {}, INDEX = [];
-let CH = store.get('channel') === 'drive' ? 'drive' : 'night';
-{ const q = new URLSearchParams(location.search).get('ch'); if (q === 'night' || q === 'drive') { CH = q; store.set('channel', CH); } }   // 위젯에서 채널을 골라 열 때 (?ch=drive)
-// night: 잠들기 전 · drive: 운전하며 듣는 시간여행 이야기
+const CHS = ['night', 'drive', 'space'];
+let CH = CHS.includes(store.get('channel')) ? store.get('channel') : 'night';
+{ const q = new URLSearchParams(location.search).get('ch'); if (CHS.includes(q)) { CH = q; store.set('channel', CH); } }   // 위젯에서 채널을 골라 열 때 (?ch=drive)
+// night: 잠들기 전 · drive: 운전하며 듣는 시간여행 이야기 · space: The Literary Morning 「공간으로 읽는 소설」 낭독
 document.documentElement.dataset.ch = CH;
 
 /* ---------- 제미나이 목소리 ---------- */
@@ -312,6 +315,7 @@ const talkText = x => x.paras.join('\n\n').replace(/[「」『』]/g, '');
 const cacheKey = x => `${$('gvoice').value}|${talkText(x)}`;
 // 보관한 목소리 읽기: 지금 열쇠, 없으면 예전 열쇠(목소리|모델|글)로 찾아 지금 열쇠로 옮김
 async function loadVoice(x) {
+  if (x.remote) return true;                    // Space: 이미 만들어진 낭독
   const ck = cacheKey(x);
   if (voiceMem[ck]) return true;
   let blob = await idb('readonly', q => q.get(ck));
@@ -490,7 +494,7 @@ async function makeVoices() {
 }
 function attachVoices() {
   let n = 0;
-  prog.forEach(x => { if (x.kind === 'talk') { const v = voiceMem[cacheKey(x)]; x.url = v && v.url; x.dur = v && v.dur; if (v) n++; } });
+  prog.forEach(x => { if (x.kind === 'talk' && x.remote) n++; else if (x.kind === 'talk') { const v = voiceMem[cacheKey(x)]; x.url = v && v.url; x.dur = v && v.dur; if (v) n++; } });
   const all = prog.filter(x => x.kind === 'talk').length;
   $('makeFill').style.width = (n / all * 100) + '%';
   return n === all;
@@ -518,8 +522,9 @@ const sum = a => a.reduce((x, t) => x + (t.dur || 0), 0);
 const sentences = p => p.split(/(?<=[.?!])\s+/).filter(Boolean);
 const estimate = paras => paras.reduce((a, p) => a + (p.match(/[가-힣]/g) || []).length / 4.6 + sentences(p).length * 0.5 + 1, 1.5);
 /* 방송 길이에 따라 이야기 꼭지를 늘린다: 60분 일곱, 75분 여덟, 90분 아홉 */
-const talkKeys = () => { const L = +$('len').value; return !EP ? [] : CH === 'drive' ? EP.talks.filter(t => (t.from || 0) <= L).map(t => t.key) : EP.talks.filter(t => t.key !== 'close' && (t.from || 0) <= L).map(t => t.key); };
-const talkSec = () => !EP ? 0 : (CH === 'drive' ? talkKeys() : talkKeys().concat('close')).reduce((a, k) => a + (voiceMem[cacheKey(TALK[k])]?.dur || estimate(TALK[k].paras)) + 1.5, 0);
+const spaceCount = L => L >= 90 ? 4 : L >= 75 ? 3 : 2;      // Space: 한 편이 16~19분
+const talkKeys = () => { const L = +$('len').value; return !EP ? [] : CH === 'space' ? EP.order.slice(0, spaceCount(L)) : CH === 'drive' ? EP.talks.filter(t => (t.from || 0) <= L).map(t => t.key) : EP.talks.filter(t => t.key !== 'close' && (t.from || 0) <= L).map(t => t.key); };
+const talkSec = () => !EP ? 0 : (CH !== 'night' ? talkKeys() : talkKeys().concat('close')).reduce((a, k) => a + (TALK[k].dur || voiceMem[cacheKey(TALK[k])]?.dur || estimate(TALK[k].paras)) + 1.5, 0);
 
 /* ---------- 선곡 기준: 요즘 안 나온 곡 → 그날 이야기의 분위기 → 우연. 한 방송에 같은 가수는 되도록 한 번 ---------- */
 const MOODS = {calm:'차분함', warm:'따뜻함', tender:'설렘', lonely:'쓸쓸함', wistful:'그리움', dreamy:'몽환', bright:'밝음', playful:'장난스러움', driving:'시원함', grand:'웅장함', intense:'격렬함'};
@@ -562,8 +567,8 @@ function choose() {
               : mode === 'slow' ? rank(pool.filter(t => t.bpm < LO), 68)
               : rank(pool.filter(t => t.bpm >= LO && t.bpm <= HI), 95);
   const slows = mode === 'slow' ? mains : rank(pool.filter(t => t.bpm < LO), 68, mains.slice(0, 12).map(t => (t.artist || '').trim().toLowerCase()).filter(Boolean));
-  const target = +$('len').value * 60, talk = talkSec(), most = GAP_SONGS * (talkKeys().length + (CH === 'night' ? 1 : 0));   // Night는 마지막 인사(close) 뒤까지
-  if (CH === 'drive') {                              // 음악이 바탕: 고른 템포로 끝까지, 마무리 없음
+  const target = +$('len').value * 60, talk = talkSec(), most = CH === 'space' ? GAP_SONGS * talkKeys().length + 4 : GAP_SONGS * (talkKeys().length + (CH === 'night' ? 1 : 0));   // Night는 마지막 인사(close) 뒤까지
+  if (CH !== 'night') {                              // 음악이 바탕: 고른 템포로 끝까지, 마무리 없음
     let pickN = 0, bestErr = Infinity;
     for (let n = 1; n <= Math.min(most, mains.length); n++) {
       const tot = talk + sum(mains.slice(0, n)), err = Math.abs(tot - target) + (tot > target + 180 ? 600 : 0);
@@ -622,21 +627,24 @@ function build() {
   }
   // 두 채널 모두 이야기마다 뒤에 한두 곡씩 고르게. Night는 앞의 2/3가 고른 템포, 뒤의 1/3이 느린 곡
   const {m, s} = choose(), keys = CH === 'night' ? talkKeys().concat('close') : talkKeys(), all = m.concat(s);
-  const base = Math.floor(all.length / keys.length), extra = all.length % keys.length;
+  const base = Math.floor(all.length / keys.length), extra = all.length % keys.length, K = keys.length - 1;
+  // Space는 글과 글 사이에 두 곡까지, 나머지는 마지막 글 뒤에서 여운으로
+  const inner = K ? Math.min(GAP_SONGS, Math.max(1, Math.floor((all.length - 1) / K))) : 0;
+  const songsAfter = i => CH !== 'space' ? base + (i < extra ? 1 : 0) : i < K ? inner : Math.max(0, all.length - inner * K);
   prog = [];
   let p = 0, n = 0;
   keys.forEach((key, i) => {
     prog.push({kind: 'talk', key, ...TALK[key]});
-    for (let c = base + (i < extra ? 1 : 0); c > 0; c--, p++) prog.push({kind: 'song', t: all[p], mood: p >= m.length ? 'slow' : $('tempo').value === 'slow' && CH === 'night' ? 'slow-main' : 'main', n: ++n});
+    for (let c = songsAfter(i); c > 0 && all[p]; c--, p++) prog.push({kind: 'song', t: all[p], mood: p >= m.length ? 'slow' : $('tempo').value === 'slow' && CH === 'night' ? 'slow-main' : 'main', n: ++n});
   });
   if (CH === 'night') {                                 // 마지막 인사 뒤의 곡만 조금씩 작게, 끝 곡은 천천히 사라지게
     const after = prog.slice(prog.findIndex(x => x.key === 'close') + 1).filter(x => x.mood === 'slow');
     after.forEach((x, j) => { x.step = j; });
     const last = prog[prog.length - 1]; if (last && last.kind === 'song') last.last = true;
   }
-  addSignals(prog);
+  if (CH !== 'space') addSignals(prog);              // 낭독에는 공간의 시그널이 이미 붙어 있음
   attachVoices();
-  info = {capped: all.length >= GAP_SONGS * keys.length, main: m.length, slow: s.length, songSec: sum(m) + sum(s), sample: m.concat(s).some(t => t.sample)};
+  info = {capped: CH !== 'space' && all.length >= GAP_SONGS * keys.length, main: m.length, slow: s.length, songSec: sum(m) + sum(s), sample: m.concat(s).some(t => t.sample)};
   renderAll();
 }
 
@@ -712,6 +720,11 @@ async function openSong(t) {
   if (t.size != null && (f.size !== t.size || f.lastModified !== t.mtime)) measureOne(t, f);   // 같은 이름의 새 파일
   return {src: URL.createObjectURL(new Blob([await f.arrayBuffer()], {type: f.type})), own: true};
 }
+// Space의 낭독(6MB쯤)도 미리 통째로 받아 둔다. 받지 못하면 주소 그대로 흘려 듣기
+async function openReading(x) {
+  try { const r = await fetch(x.url); if (r.ok) return {src: URL.createObjectURL(await r.blob()), own: true}; } catch (e) {}
+  return {src: x.url, own: false};
+}
 // 다음 순서를 다른 쪽에 실어 둔다. 열리지 않는 곡은 여기서 걸러 그다음 곡으로
 async function prefetch(from) {
   if (pre && pre.from === from && prog[pre.i] === pre.x) return;
@@ -721,7 +734,7 @@ async function prefetch(from) {
     if (x.kind === 'talk' && !x.url) { if (st.mute) continue; return; }
     let ok = false;
     try {
-      const o = x.kind === 'talk' ? {src: x.url, own: false} : x.kind === 'sig' ? {src: srcOf(x), own: false} : await openSong(x.t);
+      const o = x.kind === 'talk' ? (x.remote ? await openReading(x) : {src: x.url, own: false}) : x.kind === 'sig' ? {src: srcOf(x), own: false} : await openSong(x.t);
       if (job !== preJob) { if (o.own) URL.revokeObjectURL(o.src); return; }
       const d = other();
       ok = await new Promise(res => {
@@ -733,7 +746,7 @@ async function prefetch(from) {
     if (job !== preJob) return;
     if (ok) { pre = {from, i: j, x}; return; }
     note('열지 못함 ' + (j + 1));
-    if (x.kind === 'talk') return;
+    if (x.kind === 'talk' && !x.remote) return;
   }
 }
 const nextIdx = () => pre && pre.from === st.i + 1 && prog[pre.i] === pre.x ? pre.i : st.i + 1;
@@ -824,7 +837,11 @@ function go(i, cross) {
   st.i = i; st.loaded = -1;
   moveNeedle(i);
   if (i < prog.length) saveSpot();
-  if (i >= prog.length) return finish('방송이 끝났어요. 잘 자요.');
+  if (i >= prog.length) {
+    finish(CH === 'space' ? '방송이 끝났어요.' : '방송이 끝났어요. 잘 자요.');
+    if (CH === 'space') loadSpace(null, true);        // 다음에는 아직 안 들은 글로
+    return;
+  }
   const x = prog[i], tok = st.token;
   showItem(x);
   if (x.kind === 'talk' && !x.url) { quiet(); $('state').textContent = '이 꼭지의 목소리가 아직 없어요. 글을 읽고 「다음」을 눌러 주세요.'; return; }
@@ -861,7 +878,7 @@ function playSrc(o, meta, cross) {
     note(`${st.i + 1} 틀지 못함 ${e && e.name}`, true);
     if (!old.paused) old.pause();
     tail = null;
-    if (x.kind !== 'talk' && e && e.name === 'NotSupportedError') return go(st.i + 1);
+    if ((x.kind !== 'talk' || x.remote) && e && e.name === 'NotSupportedError') return go(st.i + 1);
     $('state').textContent = '소리를 틀지 못했어요. 재생 단추를 한 번 더 눌러 주세요.'; st.playing = false; st.loaded = -1; setPlayIcon(); mediaState('paused');
   });
   if ('mediaSession' in navigator) { try { navigator.mediaSession.metadata = new MediaMetadata({...meta, album: 'RADIODIO'}); } catch (e) {} }
@@ -906,7 +923,7 @@ decks.forEach(el => {
     if (tail && c > (tail.sig || x.kind === 'sig' ? 6 : 3)) settled();         // 여는 시그널의 꼬리는 말 밑에서 끝까지 사라지게
     let v = levelNow(x);
     if (st.i < 0) return;                          // 잠들기 타이머가 방금 끝냄
-    if (x.kind === 'talk') { if (d) mark(c / d); }
+    if (x.kind === 'talk') { if (d) mark(x.remote ? (c - READ_IN) / (d - READ_IN - READ_OUT) : c / d); if (x.remote && d && c / d > 0.8 && !x.heard) { x.heard = true; markHeard(x.key); } }
     else {
       $('prog').style.width = d ? (c / d * 100) + '%' : 0;
       if (x.last && d) { const f = Math.min(25, d * 0.4); if (d - c < f) v *= Math.max(0, (d - c) / f); }
@@ -1098,7 +1115,7 @@ if ('mediaSession' in navigator) {
 /* ---------- 설정 ---------- */
 { const v = store.get('voice'); if (v && [...$('gvoice').options].some(o => o.value === v)) $('gvoice').value = v; }
 const skey = k => k === 'tempo' ? 'tempo-' + CH : k;
-const loadTempo = () => { $('tempo').value = store.get('tempo-' + CH) || (CH === 'drive' ? 'fast' : store.get('tempo') || 'mid'); if (!$('tempo').value) $('tempo').value = 'mid'; window.syncSeg && syncSeg(); };
+const loadTempo = () => { $('tempo').value = store.get('tempo-' + CH) || (CH === 'drive' ? 'fast' : CH === 'space' ? 'slow' : store.get('tempo') || 'mid'); if (!$('tempo').value) $('tempo').value = 'mid'; window.syncSeg && syncSeg(); };
 ['len', 'tempo'].forEach(k => {
   const saved = store.get(k);
   if (k === 'len' && saved) { $(k).value = saved; if (!$(k).value) $(k).value = '60'; }
@@ -1416,15 +1433,75 @@ new MutationObserver(() => { if (making) $('state').textContent = $('makeState')
 showKeyState();
 async function restoreVoices() {        // 전에 만든 목소리가 있으면 바로 붙임
   for (const x of prog.filter(x => x.kind === 'talk')) await loadVoice(x);
-  if (attachVoices()) { $('makeState').textContent = ''; build(); }
+  if (attachVoices()) { $('makeState').textContent = CH === 'space' ? 'Space는 이미 녹음된 낭독을 틀어요.' : ''; build(); }
   else $('makeState').textContent = '이 회의 목소리는 아직 없어요.';
 }
-async function loadEpisode(date) {
+/* ---------- Space: The Literary Morning 「공간으로 읽는 소설」의 낭독을 가져와 폰의 음악과 섞는다 ---------- */
+const LM = window.__lm || 'https://literarymorning.github.io/';
+const READ_IN = 16.3, READ_OUT = 21;                 // 낭독 파일 앞뒤에 붙은 시그널의 길이(문장 밝히기를 맞추려고)
+const essays = {};                                   // 날짜 → 이야기 꼭지
+let heard = {}; try { heard = JSON.parse(store.get('heard') || '{}'); } catch (e) {}
+function markHeard(key) { heard[key] = Date.now(); store.set('heard', JSON.stringify(heard)); }
+// 듣는 차례: 고른 글 → 듣던 연재의 다음 편 → 안 들은 글(최신부터) → 들은 지 오래된 글. 연재는 첫 편부터 이어서
+function spaceOrder(lead) {
+  const units = new Map();
+  INDEX.forEach(e => { const k = e.series || e.date; if (!units.has(k)) units.set(k, []); units.get(k).push(e); });
+  const rows = [...units.values()].map(u => {
+    u.sort((a, b) => a.date.localeCompare(b.date));
+    const at = lead ? u.findIndex(e => e.date === lead) : -1, left = u.filter(e => !heard[e.date]);
+    const list = at >= 0 ? u.slice(at).concat(u.slice(0, at)) : left.length ? left.concat(u.filter(e => heard[e.date])) : u;
+    const rk = at >= 0 ? 0 : left.length && left.length < u.length ? 1 : left.length ? 2 : 3;
+    return {list, rk, cut: rk === 1 ? left.length : list.length, newest: u[u.length - 1].date, old: Math.max(...u.map(e => heard[e.date] || 0))};
+  }).sort((a, b) => a.rk - b.rk || (a.rk === 3 ? a.old - b.old : b.newest.localeCompare(a.newest)));
+  return rows.flatMap(r => r.list.slice(0, r.cut)).concat(rows.flatMap(r => r.list.slice(r.cut))).map(e => e.date);
+}
+async function loadEssay(date) {
+  if (essays[date]) return essays[date];
+  const r = await fetch(`${LM}essays/${date}.json`, {cache: 'no-cache'});
+  if (!r.ok) throw new Error(r.status);
+  const e = await r.json();
+  if (!e.audio || !e.audio.url || !e.readAloud) return null;      // 아직 낭독이 없는 글
+  const w = e.work || {};
+  return essays[date] = {key: date, remote: true, stop: INDEX.find(x => x.date === date)?.corner || w.title, author: w.author || '', title: e.title,
+    url: `${LM}${e.audio.url}?v=${e.audio.hash || ''}`, dur: e.audio.seconds, paras: e.readAloud.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean)};
+}
+let spaceJob = 0;
+async function loadSpace(lead, after) {              // after: 방송이 끝난 뒤 다음 차례만 새로 짬
+  const job = ++spaceJob, gone = () => job !== spaceJob || CH !== 'space';
+  let sp = null; try { sp = lead || after ? null : JSON.parse(store.get('spot-space') || 'null'); } catch (e) {}
+  if (sp && !(Date.now() - sp.when < SPOT_KEEP && INDEX.some(e => e.date === sp.date))) sp = null;
+  const order = spaceOrder(lead || (sp && sp.date)), ready = [];
   try {
-    const r = await fetch(`episodes/${CH}/${date}.json`, {cache: 'no-cache'});
+    if (sp) await Promise.all(sp.items.filter(x => x[0] === 't').map(x => loadEssay(x[1])));
+    for (let i = 0; i < order.length && ready.length < 4; i += 4) {
+      const got = await Promise.all(order.slice(i, i + 4).map(loadEssay));
+      got.forEach(x => { if (x) ready.push(x.key); });
+    }
+    if (!ready.length) throw new Error('empty');
+  } catch (e) { if (!gone() && !after) $('nowLabel').textContent = '낭독을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 열어 주세요.'; return; }
+  if (gone() || (after && st.i >= 0)) return;
+  if (st.i >= 0) finish('다른 글로 바꿨어요. 재생을 누르면 처음부터 시작해요.');
+  const first = essays[ready[0]];
+  Object.values(essays).forEach(x => { x.heard = false; });
+  TALK = {...essays};
+  EP = {channel: 'space', date: sp && essays[sp.date] ? sp.date : first.key, corner: first.stop, title: first.title, order: ready.slice(0, 4), moods: ['calm', 'wistful', 'dreamy'],
+    sources: ready.slice(0, 4).map(d => ({label: `The Literary Morning · ${essays[d].title}`, url: `${LM}#essay-${d}`}))};
+  dropStart();
+  build();
+  if (after) return;
+  if (st.startAt != null) resumeScreen(); else showTalk(firstTalk(), '재생을 누르면 시작해요');
+  restoreVoices();
+}
+async function loadEpisode(date) {
+  if (CH === 'space') return loadSpace(date);
+  const ch = CH;
+  try {
+    const r = await fetch(`episodes/${ch}/${date}.json`, {cache: 'no-cache'});
     if (!r.ok) throw new Error(r.status);
-    EP = await r.json(); EP.channel = EP.channel || CH;
-  } catch (e) { $('nowLabel').textContent = '방송 대본을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 열어 주세요.'; return; }
+    const got = await r.json();
+    if (ch !== CH) return;                            // 그사이 채널을 바꿨음
+    EP = got; EP.channel = EP.channel || CH;
+  } catch (e) { if (ch === CH) $('nowLabel').textContent = '방송 대본을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 열어 주세요.'; return; }
   TALK = Object.fromEntries(EP.talks.map(t => [t.key, t]));
   if (st.i >= 0) finish('다른 회로 바꿨어요. 재생을 누르면 처음부터 시작해요.');
   dropStart();
@@ -1434,19 +1511,28 @@ async function loadEpisode(date) {
 }
 $('past').addEventListener('click', e => { const b = e.target.closest('button[data-date]'); if (b && (!EP || b.dataset.date !== EP.date)) loadEpisode(b.dataset.date); });
 async function loadChannel() {
+  const ch = CH;
+  $('make').disabled = ch === 'space';
   document.documentElement.dataset.ch = CH;
   document.querySelectorAll('.bandsw button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.ch === CH)));
   loadTempo();
   const now = new Date(Date.now() - 5 * 3600e3);          // 새벽 5시 전에는 어젯밤 방송
   const today = new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Seoul'}).format(now);
-  try { const r = await fetch(`episodes/${CH}/index.json`, {cache: 'no-cache'}); INDEX = r.ok ? await r.json() : []; } catch (e) { INDEX = []; }
+  let list = [];
+  try {
+    const r = await fetch(ch === 'space' ? LM + 'essays.json' : `episodes/${ch}/index.json`, {cache: 'no-cache'});
+    if (r.ok) list = await r.json();
+    if (ch === 'space') list = (list.essays || []).map(e => ({date: e.date, series: e.series, corner: `「${e.work}」${e.part ? ` ${e.part}/${e.of}` : ''}`}));
+  } catch (e) {}
+  if (ch !== CH) return;
+  INDEX = list;
   INDEX.sort((a, b) => b.date.localeCompare(a.date));
   const pick = INDEX.find(e => e.date <= today) || INDEX[INDEX.length - 1];
-  if (pick) return loadEpisode(pick.date);
+  if (pick) return ch === 'space' ? loadSpace() : loadEpisode(pick.date);
   EP = null; prog = []; renderDial(); renderList(); $('script').innerHTML = ''; $('src').innerHTML = '';
   $('nowText').innerHTML = ''; $('song').hidden = true; $('nowText').hidden = false;
-  $('sub').textContent = `RADIODIO · ${CH === 'drive' ? 'Drive' : 'Night'}`;
-  $('nowLabel').textContent = '아직 이 채널의 방송이 없어요. 첫 회가 올라오면 여기서 바로 들을 수 있어요.';
+  $('sub').textContent = `RADIODIO · ${CH[0].toUpperCase() + CH.slice(1)}`;
+  $('nowLabel').textContent = CH === 'space' ? '낭독 목록을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 열어 주세요.' : '아직 이 채널의 방송이 없어요. 첫 회가 올라오면 여기서 바로 들을 수 있어요.';
 }
 document.querySelectorAll('.bandsw button').forEach(b => b.addEventListener('click', () => {
   if (b.dataset.ch === CH) return;
