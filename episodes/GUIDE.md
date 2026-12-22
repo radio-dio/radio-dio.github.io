@@ -55,11 +55,11 @@ talks 순서: 이야기 흐름대로 s1, s2, x1(from 45), s3, x2(from 60), x3(fr
 - 지금의 사실(순위·통계·신작·날짜)과 시대 고증은 웹 검색으로 확인한 것만. 확실하지 않으면 빼거나 '~라고 해요'로 낮춘다.
 - 노래 가사, 시, 책·기사 문단은 옮기지 않는다(1929년 이전 작품을 직접 번역한 짧은 인용은 괜찮다).
 - 곡 설명·곡 소개·빠르기·"다음 곡은" 같은 말을 넣지 않는다.
-- 꼭지 제목(stop)과 회 제목(title)은 영어, sentence case. 길면 다이얼용 짧은 이름 dial(11자 이내).
+- 꼭지 제목(stop)과 회 제목(title)은 영어, sentence case.
 - 여성 목소리로 읽힌다. 문장은 짧게, 소리 내어 읽기 좋게. 대사 따옴표는 굽은 따옴표(“ ”)만.
 - moods: 어울리는 음악 분위기 1~3개, 가장 어울리는 것부터. calm, warm, tender, lonely, wistful, dreamy, bright, playful, driving, grand, intense 가운데서만. Night에는 intense 금지.
 
 ## 파일
 `episodes/<채널>/<YYYY-MM-DD>.json`:
-{"date","channel":"night|drive","corner","title","moods":[…],"talks":[{"key","stop","dial"(선택),"from":45|60(연장 꼭지만),"paras":[…]}],"sources":[{"label":"출처 이름 — 무엇을 확인했는지","url"}]}
+{"date","channel":"night|drive","corner","title","moods":[…],"talks":[{"key","stop","from":45|60(연장 꼭지만),"paras":[…]}],"sources":[{"label":"출처 이름 — 무엇을 확인했는지","url"}]}
 그 채널 index.json 배열 맨 앞에 {"date","corner","title"}를 더한다. 두 파일 모두 python3 -m json.tool로 확인한다. 다른 파일은 건드리지 않는다.

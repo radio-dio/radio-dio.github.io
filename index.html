@@ -18,7 +18,7 @@
 :root{color-scheme:dark;--font-flag:"Archivo","Helvetica Neue",Arial,"Apple SD Gothic Neo",sans-serif;--font-body:"Pretendard Variable",Pretendard,"Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;--font-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Menlo,monospace;--bg:#0d1222;--body:#1c2749;--body2:#141c37;--panel:#18213d;--line:#2c385c;--ink:#efe8e1;--mute:#a7adc3;--rose:#f3a6a0;--rose2:#c9716b;--moon:#f6ead2;--slow:#8fa3d6}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;background:var(--bg);color:var(--ink)}
-body{font:16px/1.6 var(--font-body);text-align:justify;overflow-x:clip;padding:max(14px,env(safe-area-inset-top)) 12px 40px}
+body{font:16px/1.6 var(--font-body);text-align:justify;overflow-x:clip;--pt:max(10px,env(safe-area-inset-top));--pb:max(10px,env(safe-area-inset-bottom));padding:var(--pt) 12px var(--pb)}
 h2{font-family:var(--font-body);font-weight:700;font-size:21px;line-height:1.2;letter-spacing:-.01em;margin:0 0 10px}
 a{color:var(--rose)}
 button,select,input{font:inherit;color:inherit}
@@ -35,6 +35,9 @@ button{cursor:pointer}
 
 <style>
 /* 라디오 몸통 */
+/* 메뉴를 닫은 라디오가 화면 하나에 꼭 맞는다. 남는 높이는 글 화면(#now)이 받는다 */
+.radio{display:flex;flex-direction:column;height:calc(100vh - var(--pt) - var(--pb));height:calc(100svh - var(--pt) - var(--pb));min-height:430px;max-height:900px}
+.radio>*{flex:none}
 .radio{position:relative;background:linear-gradient(170deg,var(--body),var(--body2));border:1px solid #33416c;border-radius:30px;padding:16px 16px 18px;
   box-shadow:0 26px 60px #000a, inset 0 2px 0 #ffffff14, inset 0 -3px 0 #0006}
 .plate{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:2px 4px 12px}
@@ -52,20 +55,18 @@ button{cursor:pointer}
 .grille{height:34px;border-radius:12px;margin-bottom:12px;background:radial-gradient(circle,#0b1020 1.7px,transparent 2.2px) 3px 3px/9px 9px,linear-gradient(#2a3864,#222e54);box-shadow:inset 0 2px 6px #0007}
 /* 다이얼 창 */
 .dialwin{background:linear-gradient(#0f1630,#18213d);border:1px solid var(--line);border-radius:14px;padding:2px 6px;box-shadow:inset 0 3px 10px #0009}
-.dial{position:relative;height:104px;touch-action:pan-y;cursor:grab;user-select:none;-webkit-user-select:none;outline:none}
+.dial{position:relative;height:56px;touch-action:pan-y;cursor:grab;user-select:none;-webkit-user-select:none;outline:none}
 .dial:focus-visible{box-shadow:0 0 0 2px var(--rose2);border-radius:10px}
-.scale{position:absolute;left:0;right:0;top:41px;height:20px;border-radius:5px;background:repeating-linear-gradient(90deg,#f6ead233 0 1px,transparent 1px 8px),linear-gradient(#0b1126,#141c37);border:1px solid var(--line)}
-.stop{position:absolute;transform:translateX(-50%);font-family:var(--font-mono);font-size:11px;color:var(--mute);white-space:nowrap;transition:color .4s}
-.stop.up{top:5px}.stop.up2{top:21px;font-size:11px}.stop.down{top:70px;font-variant-numeric:tabular-nums}
-.stop.on{color:var(--moon);font-weight:600}.stop.done{color:#69708c}.stop.slow{color:var(--slow)}
-.stop.down{visibility:hidden}.stop.down.on,.stop.down.aim{visibility:visible}   /* 곡 번호는 지금 곡(끄는 동안은 갈 곳)만 */
-.dot{position:absolute;top:47px;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:#7d84a0}
-.dot.song{background:var(--rose2)}.dot.song.slow{background:var(--slow)}
-#needle{position:absolute;top:27px;width:3px;height:48px;margin-left:-1.5px;background:var(--rose);border-radius:2px;box-shadow:0 0 14px var(--rose);transition:left .7s ease;pointer-events:none}
+.scale{position:absolute;left:0;right:0;top:18px;height:20px;border-radius:5px;background:repeating-linear-gradient(90deg,#f6ead233 0 1px,transparent 1px 8px),linear-gradient(#0b1126,#141c37);border:1px solid var(--line)}
+.dot{position:absolute;top:28px;width:7px;height:7px;transform:translate(-50%,-50%);border-radius:50%;background:var(--rose2);transition:opacity .4s}
+.dot.slow{background:var(--slow)}
+.dot.talk{width:13px;height:13px;background:var(--moon)}          /* 큰 점은 이야기, 작은 점은 곡 */
+.dot.done{opacity:.4}
+.dot.aim{box-shadow:0 0 0 4px var(--rose)}
+#needle{position:absolute;top:4px;width:3px;height:48px;margin-left:-1.5px;background:var(--rose);border-radius:2px;box-shadow:0 0 14px var(--rose);transition:left .7s ease;pointer-events:none}
 #needle.drag{transition:none;width:5px;margin-left:-2.5px;box-shadow:0 0 22px var(--rose)}
-.stop.aim{color:var(--rose);font-weight:600}
 /* 화면 */
-#now{position:relative;margin-top:12px;background:#0b1020;border-radius:14px;padding:14px 16px;min-height:127px;max-height:180px;overflow:auto;border:1px solid var(--line);box-shadow:inset 0 3px 12px #000a}
+#now{position:relative;margin-top:12px;background:#0b1020;border-radius:14px;padding:14px 16px;flex:1 1 0;min-height:0;overflow:auto;border:1px solid var(--line);box-shadow:inset 0 3px 12px #000a}
 #sub{font:500 12px var(--font-mono);color:var(--mute);margin-bottom:6px}
 #nowLabel{font-size:13px;color:var(--rose);margin-bottom:6px}
 #nowText p{font-family:var(--font-body);font-size:17px;line-height:1.7;margin:0 0 12px;color:#8a91ab}
@@ -96,6 +97,8 @@ button{cursor:pointer}
 .knob[aria-expanded=true]{color:var(--rose);font-weight:600}
 .knob[aria-expanded=true] b{transform:rotate(135deg)}
 .knob[aria-expanded=true] b::after{background:var(--rose);box-shadow:0 0 8px var(--rose)}
+@media(max-height:700px){.grille{height:18px;margin-bottom:8px}.plate{margin-bottom:8px}.bandrow{margin-bottom:8px}.ctl{margin-top:10px}#play{width:60px;height:60px}#state{margin-top:8px}.knobs{margin-top:8px;padding-top:12px}.radio{padding-block:12px}}
+@media(max-height:560px){.grille{display:none}.knob b{width:40px}#play{width:52px;height:52px}}
 </style>
 <main class="radio" aria-label="RADIODIO">
   <div class="plate"><span class="brand">RADIODIO</span></div>
@@ -630,18 +633,12 @@ const posOf = i => (5 + i * 90 / Math.max(1, prog.length - 1)) + '%';
 function renderAll() { renderDial(); renderList(); renderScript(); renderSummary(); }
 function renderDial() {
   const d = $('dial');
-  d.querySelectorAll('.stop,.dot').forEach(e => e.remove());
+  d.querySelectorAll('.dot').forEach(e => e.remove());
   prog.forEach((x, i) => {
-    const lab = document.createElement('div');
-    const ti = prog.slice(0, i).filter(y => y.kind === 'talk').length;
-    lab.className = 'stop ' + (x.kind === 'talk' ? (ti % 2 ? 'up2' : 'up') : 'down') + (x.mood === 'slow' ? ' slow' : '');
-    lab.style.left = posOf(i); lab.id = 'stop' + i;
-    const f = i / Math.max(1, prog.length - 1);              // 가장자리 이름은 창 안으로
-    if (f < 0.12) lab.style.transform = 'translateX(-12%)'; else if (f > 0.88) lab.style.transform = 'translateX(-88%)';
-    lab.textContent = x.kind === 'talk' ? (x.dial || x.stop) : x.n;
     const dot = document.createElement('div');
-    dot.className = 'dot' + (x.kind === 'song' ? ' song' : '') + (x.mood === 'slow' ? ' slow' : ''); dot.style.left = posOf(i);
-    d.append(lab, dot);
+    dot.className = 'dot ' + (x.kind === 'talk' ? 'talk' : 'song') + (x.mood === 'slow' ? ' slow' : '');
+    dot.style.left = posOf(i); dot.id = 'stop' + i;
+    d.append(dot);
   });
   renderNeedle();
 }
@@ -1018,10 +1015,10 @@ function jumpTo(i) {
   let drag = null;
   const fracAt = x => { const r = d.getBoundingClientRect(); return (x - r.left) / r.width * 100; };
   const idxAt = x => Math.max(0, Math.min(prog.length - 1, Math.round((fracAt(x) - 5) / 90 * Math.max(1, prog.length - 1))));
-  const clearAim = () => d.querySelectorAll('.stop.aim').forEach(e => e.classList.remove('aim'));
+  const clearAim = () => d.querySelectorAll('.dot.aim').forEach(e => e.classList.remove('aim'));
   d.addEventListener('pointerdown', e => {
     if (!prog.length || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    const lab = e.target.closest && e.target.closest('.stop');      // 이름을 바로 누르면 그 자리로
+    const lab = e.target.closest && e.target.closest('.dot');      // 점을 바로 누르면 그 자리로
     drag = {id: e.pointerId, i: lab ? +lab.id.slice(4) : idxAt(e.clientX), x0: e.clientX, state: $('state').textContent};
     try { d.setPointerCapture(e.pointerId); } catch (err) {}
   });
@@ -1031,7 +1028,7 @@ function jumpTo(i) {
     $('needle').classList.add('drag');
     $('needle').style.left = Math.max(5, Math.min(95, fracAt(e.clientX))) + '%';
     const i = idxAt(e.clientX);
-    if (i !== drag.i || !d.querySelector('.stop.aim')) {
+    if (i !== drag.i || !d.querySelector('.dot.aim')) {
       drag.i = i; clearAim();
       const el = $('stop' + i); if (el) el.classList.add('aim');
       $('state').textContent = '놓으면 → ' + stopName(prog[i]);
