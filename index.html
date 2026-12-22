@@ -184,11 +184,11 @@ td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 <section class="panel" id="p-show" hidden aria-label="방송">
   <h2>Show</h2>
   <div class="seg" role="group" aria-label="방송 길이" data-for="len">
-    <button data-v="30" aria-pressed="true">Standard<small>30분</small></button>
-    <button data-v="45" aria-pressed="false">Extended<small>45분</small></button>
-    <button data-v="60" aria-pressed="false">Max<small>1시간</small></button>
+    <button data-v="60" aria-pressed="true">Standard<small>60분</small></button>
+    <button data-v="75" aria-pressed="false">Extended<small>75분</small></button>
+    <button data-v="90" aria-pressed="false">Max<small>90분</small></button>
   </div>
-  <select id="len" hidden><option value="30" selected>30</option><option value="45">45</option><option value="60">60</option></select>
+  <select id="len" hidden><option value="60" selected>60</option><option value="75">75</option><option value="90">90</option></select>
   <div class="field">
     <label for="timer">Sleep timer</label>
     <select id="timer">
@@ -517,7 +517,7 @@ const mmss = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2
 const sum = a => a.reduce((x, t) => x + (t.dur || 0), 0);
 const sentences = p => p.split(/(?<=[.?!])\s+/).filter(Boolean);
 const estimate = paras => paras.reduce((a, p) => a + (p.match(/[가-힣]/g) || []).length / 4.6 + sentences(p).length * 0.5 + 1, 1.5);
-/* 방송 길이에 따라 이야기 꼭지를 늘린다: 30분 넷, 45분 다섯, 1시간 일곱 */
+/* 방송 길이에 따라 이야기 꼭지를 늘린다: 60분 일곱, 75분 여덟, 90분 아홉 */
 const talkKeys = () => { const L = +$('len').value; return !EP ? [] : CH === 'drive' ? EP.talks.filter(t => (t.from || 0) <= L).map(t => t.key) : EP.talks.filter(t => t.key !== 'close' && (t.from || 0) <= L).map(t => t.key); };
 const talkSec = () => !EP ? 0 : (CH === 'drive' ? talkKeys() : talkKeys().concat('close')).reduce((a, k) => a + (voiceMem[cacheKey(TALK[k])]?.dur || estimate(TALK[k].paras)) + 1.5, 0);
 
@@ -626,7 +626,7 @@ function build() {
     const last = prog[prog.length - 1]; if (last && last.kind === 'song') last.last = true;
   }
   attachVoices();
-  info = {main: m.length, slow: s.length, songSec: sum(m) + sum(s), sample: m.concat(s).some(t => t.sample)};
+  info = {capped: all.length >= GAP_SONGS * keys.length, main: m.length, slow: s.length, songSec: sum(m) + sum(s), sample: m.concat(s).some(t => t.sample)};
   renderAll();
 }
 
@@ -662,7 +662,7 @@ function renderSummary() {
   $('totalNote').textContent = waitNote && !mine.length ? '폴더 허용을 기다리는 중이라 지금은 견본 곡이에요.'
     : info.sample && !mine.length ? '지금은 견본 곡뿐이에요.'
     : info.sample ? `${TEMPO[mode]} 곡이 모자라 견본 곡으로 채웠어요.`
-    : m < want - 5 ? `곡이 모자라 약 ${m}분이에요.`
+    : m < want - 5 ? (info.capped ? `이 회는 이야기가 적어 약 ${m}분이에요.` : `곡이 모자라 약 ${m}분이에요.`)
     : '';
 }
 const dayLabel = d => new Date(d + 'T12:00:00+09:00').toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric', timeZone: 'Asia/Seoul'});
@@ -1069,7 +1069,7 @@ const skey = k => k === 'tempo' ? 'tempo-' + CH : k;
 const loadTempo = () => { $('tempo').value = store.get('tempo-' + CH) || (CH === 'drive' ? 'fast' : store.get('tempo') || 'mid'); if (!$('tempo').value) $('tempo').value = 'mid'; window.syncSeg && syncSeg(); };
 ['len', 'tempo'].forEach(k => {
   const saved = store.get(k);
-  if (k === 'len' && saved) { $(k).value = saved; if (!$(k).value) $(k).value = '30'; }
+  if (k === 'len' && saved) { $(k).value = saved; if (!$(k).value) $(k).value = '60'; }
   $(k).addEventListener('change', () => {
     store.set(skey(k), $(k).value);
     const had = dropStart(); clearSpot();
