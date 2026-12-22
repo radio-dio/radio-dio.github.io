@@ -562,7 +562,7 @@ function choose() {
               : mode === 'slow' ? rank(pool.filter(t => t.bpm < LO), 68)
               : rank(pool.filter(t => t.bpm >= LO && t.bpm <= HI), 95);
   const slows = mode === 'slow' ? mains : rank(pool.filter(t => t.bpm < LO), 68, mains.slice(0, 12).map(t => (t.artist || '').trim().toLowerCase()).filter(Boolean));
-  const target = +$('len').value * 60, talk = talkSec(), most = GAP_SONGS * talkKeys().length;
+  const target = +$('len').value * 60, talk = talkSec(), most = GAP_SONGS * (talkKeys().length + (CH === 'night' ? 1 : 0));   // Night는 마지막 인사(close) 뒤까지
   if (CH === 'drive') {                              // 음악이 바탕: 고른 템포로 끝까지, 마무리 없음
     let pickN = 0, bestErr = Infinity;
     for (let n = 1; n <= Math.min(most, mains.length); n++) {
@@ -573,8 +573,8 @@ function choose() {
     return {m, s: []};
   }
   let best = null;
-  for (let n = 3; n <= 40; n++) {
-    const nm = Math.min(most, Math.round(n * 2 / 3)), ns = n - nm;
+  for (let n = 3; n <= most; n++) {
+    const nm = Math.round(n * 2 / 3), ns = n - nm;
     let m, sl;
     if (mode === 'slow') { if (n > slows.length) break; const pick = slows.slice(0, n).sort((a, b) => b.bpm - a.bpm); m = pick.slice(0, nm); sl = pick.slice(nm); }
     else { if (nm > mains.length || ns > slows.length) continue; m = mains.slice(0, nm); sl = slows.slice(0, ns); }
@@ -611,17 +611,20 @@ function build() {
     renderAll(); resumeScreen();
     return;
   }
-  const {m, s} = choose(), keys = talkKeys(), G = keys.length;
-  const base = Math.floor(m.length / G), extra = m.length % G;
+  // 두 채널 모두 이야기마다 뒤에 한두 곡씩 고르게. Night는 앞의 2/3가 고른 템포, 뒤의 1/3이 느린 곡
+  const {m, s} = choose(), keys = CH === 'night' ? talkKeys().concat('close') : talkKeys(), all = m.concat(s);
+  const base = Math.floor(all.length / keys.length), extra = all.length % keys.length;
   prog = [];
   let p = 0, n = 0;
-  const talk = key => prog.push({kind:'talk', key, ...TALK[key]});
-  const songs = (arr, mood) => arr.forEach(t => prog.push({kind:'song', t, mood, n: ++n}));
-  keys.forEach((k, i) => { talk(k); const c = base + (i < extra ? 1 : 0); songs(m.slice(p, p += c), $('tempo').value === 'slow' && CH === 'night' ? 'slow-main' : 'main'); });
-  if (CH === 'night') { talk('close'); songs(s, 'slow'); }
-  const slowAt = prog.filter(x => x.mood === 'slow');
-  slowAt.forEach((x, j) => { x.step = j; x.last = j === slowAt.length - 1; });
-  if (!slowAt.length && CH === 'night') { const last = prog.filter(x => x.kind === 'song').pop(); if (last) last.last = true; }
+  keys.forEach((key, i) => {
+    prog.push({kind: 'talk', key, ...TALK[key]});
+    for (let c = base + (i < extra ? 1 : 0); c > 0; c--, p++) prog.push({kind: 'song', t: all[p], mood: p >= m.length ? 'slow' : $('tempo').value === 'slow' && CH === 'night' ? 'slow-main' : 'main', n: ++n});
+  });
+  if (CH === 'night') {                                 // 마지막 인사 뒤의 곡만 조금씩 작게, 끝 곡은 천천히 사라지게
+    const after = prog.slice(prog.findIndex(x => x.key === 'close') + 1).filter(x => x.mood === 'slow');
+    after.forEach((x, j) => { x.step = j; });
+    const last = prog[prog.length - 1]; if (last && last.kind === 'song') last.last = true;
+  }
   attachVoices();
   info = {main: m.length, slow: s.length, songSec: sum(m) + sum(s), sample: m.concat(s).some(t => t.sample)};
   renderAll();
@@ -744,13 +747,13 @@ function saveSpot() {
   if (st.i < 0 || !EP || !prog.length) return;
   spotSaved = Date.now();
   const at = st.loaded === st.i ? Math.floor(audio.currentTime || 0) : 0;
-  store.set('spot-' + CH, JSON.stringify({v: 2, ch: CH, date: EP.date, len: $('len').value, tempo: $('tempo').value, i: st.i, at, when: Date.now(),
+  store.set('spot-' + CH, JSON.stringify({v: 3, ch: CH, date: EP.date, len: $('len').value, tempo: $('tempo').value, i: st.i, at, when: Date.now(),
     items: prog.map(x => x.kind === 'talk' ? ['t', x.key] : ['s', x.t.sample ? '#' + x.t.file : x.t.key, x.mood, x.step ?? null, x.last ? 1 : 0])}));
 }
 const clearSpot = () => store.set('spot-' + CH, '');
 function spotProgram() {      // 남긴 순서를 지금 곡들로 되살림. 곡 하나라도 없으면 null
   let sp; try { sp = JSON.parse(store.get('spot-' + CH) || store.get('spot') || 'null'); } catch (e) { return null; }   // 'spot': 채널마다 나누기 전
-  if (!sp || sp.v !== 2 || sp.ch !== CH || !EP || sp.date !== EP.date || Date.now() - sp.when > SPOT_KEEP || !(sp.i >= 0 && sp.i < sp.items.length)) return null;
+  if (!sp || !(sp.v >= (CH === 'night' ? 3 : 2)) || sp.ch !== CH || !EP || sp.date !== EP.date || Date.now() - sp.when > SPOT_KEEP || !(sp.i >= 0 && sp.i < sp.items.length)) return null;
   const byKey = new Map(mine.map(t => [t.key, t])), p = [];
   let n = 0;
   for (const [k, key, mood, step, last] of sp.items) {
@@ -856,7 +859,7 @@ function showSong(x) {
   $('nowLabel').textContent = `Track ${x.n} / ${info.main + info.slow}` + (x.mood !== 'main' ? ' · Slow' : '') + (x.last ? ' · Fade out' : '');
   $('sTitle').textContent = `「${t.title}」`;
   $('sArtist').textContent = t.sample ? '견본으로 만든 연주곡' : (t.artist || '가수 정보 없음');
-  st.base = gainOf(t) * (x.mood === 'slow' ? 1 - 0.12 * x.step : 1);
+  st.base = gainOf(t) * (x.mood === 'slow' ? 1 - 0.12 * (x.step || 0) : 1);
   $('sChips').innerHTML = [`${t.bpm}박/분`, FEEL[feelOf(t)], ...(t.mood || []).map(m => MOODS[m]).filter(Boolean), mmss(t.dur || 0)]
     .map((c, k) => `<span class="chip${k === 1 && /미드/.test(c) ? ' mid' : ''}">${esc(c)}</span>`).join('');
   $('prog').style.width = 0;
