@@ -138,7 +138,7 @@ button{cursor:pointer}
   </div>
   <div id="state">화면을 꺼도 방송은 이어집니다.</div>
   <nav class="knobs" aria-label="메뉴">
-    <button class="knob" aria-expanded="false" aria-controls="p-show"><b></b>Show</button>
+    <button class="knob" aria-expanded="false" aria-controls="p-show"><b></b>Time</button>
     <button class="knob" aria-expanded="false" aria-controls="p-music"><b></b>Music</button>
     <button class="knob" aria-expanded="false" aria-controls="p-order"><b></b>List</button>
     <button class="knob" aria-expanded="false" aria-controls="p-script"><b></b>Script</button>
@@ -196,8 +196,8 @@ td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .src ul{padding-left:18px;margin:6px 0}
 </style>
 
-<section class="panel" id="p-show" hidden aria-label="방송">
-  <div class="headrow"><h2>Show</h2><button id="logCopy" aria-label="재생 기록 복사">Report</button></div>
+<section class="panel" id="p-show" hidden aria-label="시간">
+  <div class="headrow"><h2>Time</h2><button id="logCopy" aria-label="재생 기록 복사">Report</button></div>
   <p class="small" id="logState" style="white-space:pre-wrap;margin:0 0 10px" hidden></p>
   <div class="seg" role="group" aria-label="방송 길이" data-for="len" style="grid-template-columns:repeat(2,minmax(0,1fr))">
     <button data-v="60" aria-pressed="true">Standard<small>60분</small></button>
