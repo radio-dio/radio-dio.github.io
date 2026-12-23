@@ -149,6 +149,9 @@ button{cursor:pointer}
 /* 손잡이 아래로 열리는 칸 */
 .panel{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:18px;animation:drop .3s ease}
 @keyframes drop{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+.headrow{display:flex;align-items:center;justify-content:space-between;margin:-10px 0 2px}
+.headrow h2{margin:0}
+#logCopy{border:0;background:none;color:var(--mute);font:500 12px var(--font-mono);min-height:44px;padding:0 0 0 20px}
 .field{display:grid;gap:6px;margin:12px 0}
 .field input,.field select{width:100%}
 select,input[type=number],input[type=password]{background:#0f1527;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:16px;min-height:44px}
@@ -194,7 +197,8 @@ td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 </style>
 
 <section class="panel" id="p-show" hidden aria-label="방송">
-  <h2>Show</h2>
+  <div class="headrow"><h2>Show</h2><button id="logCopy" aria-label="재생 기록 복사">Report</button></div>
+  <p class="small" id="logState" style="white-space:pre-wrap;margin:0 0 10px" hidden></p>
   <div class="seg" role="group" aria-label="방송 길이" data-for="len" style="grid-template-columns:repeat(2,minmax(0,1fr))">
     <button data-v="60" aria-pressed="true">Standard<small>60분</small></button>
     <button data-v="75" aria-pressed="false">Extended<small>75분</small></button>
@@ -206,7 +210,6 @@ td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
       <option value="0">끄기</option><option value="10">10분</option><option value="20">20분</option><option value="30">30분</option><option value="45">45분</option><option value="60">1시간</option>
     </select>
   </div>
-  <div id="logBox" hidden><button class="btn" id="logCopy">재생 기록 복사</button><p class="small" id="logState" style="white-space:pre-wrap"></p></div>
 </section>
 
 <section class="panel" id="p-music" hidden aria-label="음악">
@@ -803,11 +806,9 @@ function settled() {                  // 겹치던 앞 소리를 정리하고 �
 }
 // 재생 기록: 저절로 멈췄을 때 까닭을 찾기 위해 최근 80줄만 이 폰에 남긴다
 let logs = []; try { logs = JSON.parse(store.get('log') || '[]'); } catch (e) {}
-function note(m, bad) {
+function note(m) {
   logs.push(`${new Date().toLocaleTimeString('en-GB')} ${document.hidden ? '꺼짐' : '켜짐'} ${m}`); logs = logs.slice(-80);
   store.set('log', JSON.stringify(logs));
-  if (bad) { store.set('logbad', '1'); }
-  $('logBox').hidden = store.get('logbad') !== '1';
 }
 const st = {i: -1, playing: false, token: 0, endAt: 0, base: 1, lock: null, loaded: -1, marks: [], startAt: null, seekAt: 0, seekNext: 0, handAt: 0, retried: false};
 // 듣던 자리: 회, 곡 순서, 몇 번째, 몇 초. 채널마다 따로. 다시 열거나 채널을 돌아오면 그 자리에서 이어 듣는다(12시간 안, 같은 회일 때)
@@ -1009,10 +1010,10 @@ document.addEventListener('freeze', () => note('크롬이 페이지를 멈춤', 
 document.addEventListener('resume', () => note('페이지 다시 움직임'));
 if (store.get('onair') === '1') note(document.wasDiscarded ? '크롬이 페이지를 내렸음' : '재생 중에 앱이 닫혔음', true);
 store.set('onair', '0');
-$('logBox').hidden = store.get('logbad') !== '1';
 $('logCopy').addEventListener('click', async () => {
+  $('logState').hidden = false;
   const text = `${navigator.userAgent}\n${logs.join('\n')}`;
-  try { await navigator.clipboard.writeText(text); store.set('logbad', '0'); $('logState').textContent = '복사했어요. 클로드에게 붙여 넣어 주세요.'; }
+  try { await navigator.clipboard.writeText(text); $('logState').textContent = '재생 기록을 복사했어요. 클로드에게 붙여 넣어 주세요.'; setTimeout(() => { $('logState').hidden = true; }, 4000); }
   catch (e) { $('logState').textContent = text; }
 });
 
