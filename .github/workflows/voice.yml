@@ -1,0 +1,58 @@
+# 대본(episodes/)이 올라오면 곧바로 꼭지마다 제미나이 목소리를 만들어 audio 브랜치에 둔다(tools/voice.py).
+# 하루 두 번(한국 시간 17:25, 21:10)은 빠진 꼭지가 있을 때 메우는 실행이다.
+name: RADIODIO 목소리
+
+on:
+  push:
+    branches: [main]
+    paths: ['episodes/*/2*.json', 'tools/voice.py', '.github/workflows/voice.yml']
+  schedule:
+    - cron: '25 8 * * *'
+    - cron: '10 12 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: voice
+  cancel-in-progress: false
+
+jobs:
+  voice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: 도구 설치
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: 지난 목소리 가져오기
+        run: |
+          mkdir -p /tmp/out
+          if git fetch -q --depth 1 origin audio; then git archive FETCH_HEAD | tar -x -C /tmp/out; fi
+
+      - name: 목소리 만들기
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          VOICE_OUT: /tmp/out
+        run: python3 tools/voice.py
+
+      - name: audio 브랜치에 올리기
+        if: always()
+        run: |
+          export GIT_INDEX_FILE=/tmp/voice.index
+          git --work-tree=/tmp/out add -A -f .
+          tree=$(git write-tree)
+          if [ "$tree" = "$(git rev-parse -q --verify 'FETCH_HEAD^{tree}' || true)" ]; then echo "바뀐 것 없음"; exit 0; fi
+          export GIT_AUTHOR_NAME="github-actions[bot]" GIT_AUTHOR_EMAIL="41898282+github-actions[bot]@users.noreply.github.com"
+          export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+          c=$(git commit-tree "$tree" -m "RADIODIO 목소리")
+          for i in 1 2 3; do git push -q -f origin "$c:refs/heads/audio" && exit 0; sleep 10; done
+          exit 1
+
+      - name: 실패 확인
+        run: if [ -s /tmp/voice_failed ]; then cat /tmp/voice_failed; exit 1; fi

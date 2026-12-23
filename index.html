@@ -560,14 +560,16 @@ function rank(list, center, avoid) {
 
 /* 앞의 2/3는 고른 템포(빠른·미드·느린), 뒤의 1/3은 느린 곡. 느린 템포를 고르면 처음부터 끝까지 느린 곡.
    늘어나는 시간은 이야기 꼭지 하나 남짓과 나머지 음악으로 채운다. */
-const GAP_SONGS = 2;                   // 이야기와 이야기 사이에는 두 곡까지
+const GAP_SONGS = 2;                   // 이야기와 이야기 사이에는 두 곡까지(12월 22일까지의 회와 Space)
+// 12월 23일부터의 회: 멘트 다섯 번을 길게, 사이에는 곡 하나. 남는 시간과 연장(75·90분)은 마지막 멘트 뒤의 음악으로
+const deep = () => !!EP && CH !== 'space' && !EP.talks.some(t => t.from);
 function choose() {
   const pool = mine.filter(t => t.bpm && !t.err && t.dur >= 45 && t.dur <= 720), mode = $('tempo').value;   // 효과음·긴 모음 파일은 뺀다
   const mains = mode === 'fast' ? rank(pool.filter(t => t.bpm > HI), 122)
               : mode === 'slow' ? rank(pool.filter(t => t.bpm < LO), 68)
               : rank(pool.filter(t => t.bpm >= LO && t.bpm <= HI), 95);
   const slows = mode === 'slow' ? mains : rank(pool.filter(t => t.bpm < LO), 68, mains.slice(0, 12).map(t => (t.artist || '').trim().toLowerCase()).filter(Boolean));
-  const target = +$('len').value * 60, talk = talkSec(), most = CH === 'space' ? GAP_SONGS * talkKeys().length + 4 : GAP_SONGS * (talkKeys().length + (CH === 'night' ? 1 : 0));   // Night는 마지막 인사(close) 뒤까지
+  const target = +$('len').value * 60, talk = talkSec(), most = deep() ? talkKeys().length + 24 : CH === 'space' ? GAP_SONGS * talkKeys().length + 4 : GAP_SONGS * (talkKeys().length + (CH === 'night' ? 1 : 0));   // Night는 마지막 인사(close) 뒤까지
   if (CH !== 'night') {                              // 음악이 바탕: 고른 템포로 끝까지, 마무리 없음
     let pickN = 0, bestErr = Infinity;
     for (let n = 1; n <= Math.min(most, mains.length); n++) {
@@ -579,7 +581,7 @@ function choose() {
   }
   let best = null;
   for (let n = 3; n <= most; n++) {
-    const nm = Math.round(n * 2 / 3), ns = n - nm;
+    const nm = deep() ? Math.min(n, talkKeys().length) : Math.round(n * 2 / 3), ns = n - nm;   // 새 꼴은 멘트 사이의 곡이 고른 템포, 닫는 말 뒤가 느린 곡
     let m, sl;
     if (mode === 'slow') { if (n > slows.length) break; const pick = slows.slice(0, n).sort((a, b) => b.bpm - a.bpm); m = pick.slice(0, nm); sl = pick.slice(nm); }
     else { if (nm > mains.length || ns > slows.length) continue; m = mains.slice(0, nm); sl = slows.slice(0, ns); }
@@ -630,7 +632,7 @@ function build() {
   const base = Math.floor(all.length / keys.length), extra = all.length % keys.length, K = keys.length - 1;
   // Space는 글과 글 사이에 두 곡까지, 나머지는 마지막 글 뒤에서 여운으로
   const inner = K ? Math.min(GAP_SONGS, Math.max(1, Math.floor((all.length - 1) / K))) : 0;
-  const songsAfter = i => CH !== 'space' ? base + (i < extra ? 1 : 0) : i < K ? inner : Math.max(0, all.length - inner * K);
+  const songsAfter = i => deep() ? (i < K ? 1 : Math.max(0, all.length - K)) : CH !== 'space' ? base + (i < extra ? 1 : 0) : i < K ? inner : Math.max(0, all.length - inner * K);
   prog = [];
   let p = 0, n = 0;
   keys.forEach((key, i) => {
@@ -644,7 +646,7 @@ function build() {
   }
   if (CH !== 'space') addSignals(prog);              // 낭독에는 공간의 시그널이 이미 붙어 있음
   attachVoices();
-  info = {capped: CH !== 'space' && all.length >= GAP_SONGS * keys.length, main: m.length, slow: s.length, songSec: sum(m) + sum(s), sample: m.concat(s).some(t => t.sample)};
+  info = {capped: CH !== 'space' && !deep() && all.length >= GAP_SONGS * keys.length, main: m.length, slow: s.length, songSec: sum(m) + sum(s), sample: m.concat(s).some(t => t.sample)};
   renderAll();
 }
 
@@ -900,7 +902,7 @@ function showSong(x) {
   $('nowLabel').textContent = `Track ${x.n} / ${info.main + info.slow}` + (x.mood !== 'main' ? ' · Slow' : '') + (x.last ? ' · Fade out' : '');
   $('sTitle').textContent = `「${t.title}」`;
   $('sArtist').textContent = t.sample ? '견본으로 만든 연주곡' : (t.artist || '가수 정보 없음');
-  st.base = gainOf(t) * (x.mood === 'slow' ? 1 - 0.12 * (x.step || 0) : 1);
+  st.base = gainOf(t) * (x.mood === 'slow' ? Math.max(0.4, 1 - 0.12 * (x.step || 0)) : 1);
   $('sChips').innerHTML = [`${t.bpm}박/분`, FEEL[feelOf(t)], ...(t.mood || []).map(m => MOODS[m]).filter(Boolean), mmss(t.dur || 0)]
     .map((c, k) => `<span class="chip${k === 1 && /미드/.test(c) ? ' mid' : ''}">${esc(c)}</span>`).join('');
   $('prog').style.width = 0;
@@ -923,7 +925,7 @@ decks.forEach(el => {
     if (tail && c > (tail.sig || x.kind === 'sig' ? 6 : 3)) settled();         // 여는 시그널의 꼬리는 말 밑에서 끝까지 사라지게
     let v = levelNow(x);
     if (st.i < 0) return;                          // 잠들기 타이머가 방금 끝냄
-    if (x.kind === 'talk') { if (d) mark(x.remote ? (c - READ_IN) / (d - READ_IN - READ_OUT) : c / d); if (x.remote && d && c / d > 0.8 && !x.heard) { x.heard = true; markHeard(x.key); } }
+    if (x.kind === 'talk') { if (d) mark(x.read ? (c - READ_IN) / (d - READ_IN - READ_OUT) : c / d); if (x.read && d && c / d > 0.8 && !x.heard) { x.heard = true; markHeard(x.key); } }
     else {
       $('prog').style.width = d ? (c / d * 100) + '%' : 0;
       if (x.last && d) { const f = Math.min(25, d * 0.4); if (d - c < f) v *= Math.max(0, (d - c) / f); }
@@ -1006,13 +1008,17 @@ $('play').addEventListener('click', async () => {
     $('state').textContent = '음악 폴더를 여는 중…';
     await reopenDir(true);
   }
-  if (st.i < 0 && !attachVoices() && storeOK === false) {   // 저장이 안 되는 폰: 저절로 만들면 열 때마다 한도를 씀
+  if (st.i < 0 && !st.mute && !attachVoices() && storeOK === false) {   // 저장이 안 되는 폰: 저절로 만들면 열 때마다 한도를 씀
     window.openPanel && openPanel('p-voice');
     $('state').textContent = '이 폰에 목소리를 남길 수 없어서 저절로 만들지 않았어요. 「목소리 만들기」를 누르면 이번에만 만들어요.';
     return;
   }
   if (st.i < 0) st.mute = false;
-  if (st.i < 0 && !attachVoices()) {               // 목소리가 없으면 먼저 만든다
+  if (st.i < 0 && EP.server && !attachVoices()) {     // 서버가 만드는 회: 된 꼭지만이라도 있으면 틀고, 하나도 없으면 기다린다
+    if (!prog.some(x => x.kind === 'talk' && x.url)) { $('state').textContent = '오늘 목소리를 아직 만드는 중이에요. 다 되면 여기에 알려 드려요.'; return; }
+    st.mute = true;
+  }
+  if (st.i < 0 && !st.mute && !attachVoices()) {               // 목소리가 없으면 먼저 만든다
     $('nowLabel').textContent = '먼저 목소리를 만들고 있어요';
     $('state').textContent = '이야기 꼭지를 제미나이 목소리로 만드는 중이에요. 꼭지마다 30초쯤 걸려요.';
     voiceFail = '';
@@ -1433,8 +1439,9 @@ new MutationObserver(() => { if (making) $('state').textContent = $('makeState')
 showKeyState();
 async function restoreVoices() {        // 전에 만든 목소리가 있으면 바로 붙임
   for (const x of prog.filter(x => x.kind === 'talk')) await loadVoice(x);
-  if (attachVoices()) { $('makeState').textContent = CH === 'space' ? 'Space는 이미 녹음된 낭독을 틀어요.' : ''; build(); }
-  else $('makeState').textContent = '이 회의 목소리는 아직 없어요.';
+  if (attachVoices()) { $('makeState').textContent = CH === 'space' ? 'Space는 이미 녹음된 낭독을 틀어요.' : EP.talks.every(t => t.remote) ? '이 회의 목소리는 미리 만들어 두었어요.' : ''; build(); }
+  else $('makeState').textContent = EP.server ? '서버에서 목소리를 만드는 중이에요.' : '이 회의 목소리는 아직 없어요.';
+  $('make').disabled = CH === 'space' || !!making || (!!EP && EP.talks && EP.talks.every(t => t.remote));
 }
 /* ---------- Space: The Literary Morning 「공간으로 읽는 소설」의 낭독을 가져와 폰의 음악과 섞는다 ---------- */
 const LM = window.__lm || 'https://literarymorning.github.io/';
@@ -1462,7 +1469,7 @@ async function loadEssay(date) {
   const e = await r.json();
   if (!e.audio || !e.audio.url || !e.readAloud) return null;      // 아직 낭독이 없는 글
   const w = e.work || {};
-  return essays[date] = {key: date, remote: true, stop: INDEX.find(x => x.date === date)?.corner || w.title, author: w.author || '', title: e.title,
+  return essays[date] = {key: date, remote: true, read: true, stop: INDEX.find(x => x.date === date)?.corner || w.title, author: w.author || '', title: e.title,
     url: `${LM}${e.audio.url}?v=${e.audio.hash || ''}`, dur: e.audio.seconds, paras: e.readAloud.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean)};
 }
 let spaceJob = 0;
@@ -1492,6 +1499,37 @@ async function loadSpace(lead, after) {              // after: 방송이 끝난 
   if (st.startAt != null) resumeScreen(); else showTalk(firstTalk(), '재생을 누르면 시작해요');
   restoreVoices();
 }
+/* ---------- 미리 만든 목소리: GitHub Actions(tools/voice.py)가 audio 브랜치에 둔 mp3 ---------- */
+const VOICES = window.__voices || 'https://raw.githubusercontent.com/radio-dio/radio-dio.github.io/audio/';
+async function readyVoices(ep, ch) {                 // 대본과 글자 수까지 맞는 꼭지에만 붙인다. 붙은 꼭지 수를 돌려줌
+  ep.server = false;
+  if (ep.talks.some(t => t.from)) return 0;
+  try {
+    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 6000);
+    const r = await fetch(`${VOICES}${ch}/${ep.date}.json?t=${Math.floor(Date.now() / 60000)}`, {signal: ctl.signal});
+    const got = r.ok ? (await r.json()).talks : {}; clearTimeout(tm);
+    let n = 0;
+    ep.talks.forEach(t => {
+      const v = got[t.key];
+      if (v && v.chars === talkText(t).length) { t.remote = true; t.url = `${VOICES}${ch}/${v.file}`; t.dur = v.seconds; n++; }
+    });
+    if (n < ep.talks.length) {                       // 서버가 만드는 곳이면 폰에서 저절로 만들지 않는다(같은 한도를 두 번 쓰지 않게)
+      const s = await fetch(`${VOICES}server.json?t=${Math.floor(Date.now() / 60000)}`).catch(() => null);
+      ep.server = !!(s && s.ok);
+    }
+    return n;
+  } catch (e) { return 0; }
+}
+// 서버가 아직 만드는 중이면 1분마다 다시 본다
+setInterval(async () => {
+  const ep = EP, ch = CH;
+  if (!ep || !ep.server || st.i >= 0 || making || document.hidden) return;
+  const before = ep.talks.filter(t => t.remote).length, n = await readyVoices(ep, ch);
+  if (ep !== EP || st.i >= 0 || n <= before) return;
+  build(); restoreVoices();
+  if (st.startAt == null) standbyScreen();
+  if (n === ep.talks.length) $('state').textContent = '목소리가 다 준비됐어요.';
+}, window.__poll ?? 60000);
 async function loadEpisode(date) {
   if (CH === 'space') return loadSpace(date);
   const ch = CH;
@@ -1499,6 +1537,7 @@ async function loadEpisode(date) {
     const r = await fetch(`episodes/${ch}/${date}.json`, {cache: 'no-cache'});
     if (!r.ok) throw new Error(r.status);
     const got = await r.json();
+    await readyVoices(got, ch);
     if (ch !== CH) return;                            // 그사이 채널을 바꿨음
     EP = got; EP.channel = EP.channel || CH;
   } catch (e) { if (ch === CH) $('nowLabel').textContent = '방송 대본을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 열어 주세요.'; return; }
