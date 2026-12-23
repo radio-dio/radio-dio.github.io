@@ -47,7 +47,7 @@ button{cursor:pointer}
 .lamp.on i{background:var(--rose);box-shadow:0 0 10px var(--rose),0 0 2px #fff}
 .lamp.on{color:var(--rose)}
 .bandrow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 2px 12px}
-.bandsw{display:inline-grid;grid-template-columns:repeat(4,1fr);background:#0f1630;border:1px solid var(--line);border-radius:99px;padding:3px;box-shadow:inset 0 2px 5px #0008}
+.bandsw{flex:1;display:grid;grid-template-columns:repeat(4,1fr);background:#0f1630;border:1px solid var(--line);border-radius:99px;padding:3px;box-shadow:inset 0 2px 5px #0008}
 .bandsw button{border:0;background:none;color:var(--mute);font:500 13px var(--font-mono);padding:0 clamp(6px,2.4vw,14px);min-height:40px;border-radius:99px;transition:background .3s,color .3s}
 .bandsw button[aria-pressed=true]{background:var(--rose);color:#14202a}
 :root[data-ch=drive]{--rose:#7fd1c2;--rose2:#4fa597}
@@ -115,9 +115,9 @@ button{cursor:pointer}
 @media(max-height:560px){.grille{display:none}.knob b{width:40px}#play{width:52px;height:52px}}
 </style>
 <main class="radio" aria-label="RADIODIO">
-  <div class="plate"><span class="brand">RADIODIO</span></div>
+  <div class="plate"><span class="brand">RADIODIO</span><span class="lamp" id="lamp"><i></i><span id="lampText">Standby</span></span></div>
   <div class="grille" aria-hidden="true"></div>
-  <div class="bandrow"><div class="bandsw" role="group" aria-label="채널"><button data-ch="night" aria-pressed="true">Night</button><button data-ch="drive" aria-pressed="false">Drive</button><button data-ch="space" aria-pressed="false">Space</button><button data-ch="now" aria-pressed="false">Now</button></div><span class="lamp" id="lamp"><i></i><span id="lampText">Standby</span></span></div>
+  <div class="bandrow"><div class="bandsw" role="group" aria-label="채널"><button data-ch="night" aria-pressed="true">Night</button><button data-ch="drive" aria-pressed="false">Drive</button><button data-ch="space" aria-pressed="false">Space</button><button data-ch="now" aria-pressed="false">Now</button></div></div>
   <div class="dialwin"><div class="dial" id="dial"><div class="scale"></div><div id="needle"></div></div></div>
   <div id="now" aria-live="polite">
     <div id="sub">RADIODIO</div>
