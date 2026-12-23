@@ -1089,18 +1089,19 @@ async function useFiles(list, persistent, folderName, keep) {
   }
   mine.forEach(t => t.url && URL.revokeObjectURL(t.url));
   mine = []; const todo = [];
-  const savedAll = await savedTracks(), moved = [];      // 잰 값은 한 번에 읽어 둔다(곡마다 따로 묻지 않음)
+  const savedAll = await savedTracks(), moved = [], renamed = [];      // 잰 값은 한 번에 읽어 둔다(곡마다 따로 묻지 않음)
   for (const it of list) {
     const key = it.path;
-    const t = {...nameOf(it.file ? it.file.name : it.path.split('/').pop()), key, fh: it.fh || null, f: it.fh ? null : it.file};
+    const t = {...nameOf(key), key, fh: it.fh || null, f: it.fh ? null : it.file};
     if (!it.fh) t.url = URL.createObjectURL(it.file);
     const saved = savedAll.get(key) || (it.fh && nearPath(savedAll, key));
     // 기억한 폴더의 곡은 경로로 찾는다(바뀐 파일은 틀 때 알아채고 다시 잰다). 직접 고른 곡은 크기·날짜까지 같아야 한다
     const ok = saved && (it.fh || (saved.size === it.file.size && saved.mtime === it.file.lastModified));
-    if (ok) { const {old, ...v} = saved; Object.assign(t, v); if (old) moved.push([old, t]); } else todo.push(t);
+    if (ok) { const {old, ...v} = saved; Object.assign(t, v); const fixed = rename(t); if (old) moved.push([old, t]); else if (fixed && it.fh) renamed.push(t); } else todo.push(t);
     mine.push(t);
   }
   if (moved.length) moveKeys(moved);
+  if (renamed.length) idbS('tracks', 'readwrite', q => { let last; renamed.forEach(t => { last = q.put(slim(t), t.key); }); return last; });
   for (let i = todo.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [todo[i], todo[j]] = [todo[j], todo[i]]; }   // 여러 가수·앨범이 고루 먼저 잡히게
   build();
   if (had) standbyScreen();
@@ -1158,6 +1159,7 @@ async function measureOne(t, file) {
     const r = await Clip.read(file);
     delete t.err; delete t.mood;
     Object.assign(t, tagsOf(r.head.buffer), Tempo.analyze(r.x, r.sr, {clip: r.clip}), {dur: r.dur});
+    rename(t);
   } catch (err) { t.err = true; }
   delete t.f;
   if (await idbS('tracks', 'readwrite', q => q.put(slim(t), t.key)) != null) noteSaved('tracks');
@@ -1264,10 +1266,29 @@ async function tagMoods() {
   if (any) build();
 }
 
-function nameOf(fn) {
-  const base = fn.replace(/\.[^.]+$/, '').replace(/^\d+[\s._-]+/, '').trim();
-  const m = base.split(/\s+-\s+/);
-  return m.length > 1 ? {artist: m[0], title: m.slice(1).join(' - ')} : {artist: '', title: base};
+// 곡 이름은 파일명이 기준이다(작가 폰에는 태그가 다른 곡으로 붙은 파일이 있음). 태그는 파일명에 없는 것(가수, 「Track 01」 같은 이름의 제목)을 채울 때만 쓴다
+const plain = x => (x || '').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+function nameOf(path, tag = {}) {
+  const dirs = path.normalize('NFC').split('/'), file = dirs.pop().replace(/\.[^.]+$/, '');
+  let base = (/\s/.test(file) ? file : file.replace(/_/g, ' ')).trim();
+  // 앞의 곡 번호를 뗀다. 「7 Years」, 「99 Luftballons」처럼 숫자가 제목이면 그대로
+  if (!plain(tag.title) || plain(tag.title) !== plain(base)) base = base.replace(/^(?:\d{1,2}-\d{1,3}[\s._-]+|\d{1,3}\s*[._)-]+\s*|0\d{1,2}\s+|\d{2}\s+(?=\S))/, (m0, at) => {
+    const num = m0.match(/\d+/)[0]; return /^\d{2}\s+$/.test(m0) && num[0] !== '0' && (tag.title || '').startsWith(num) ? m0 : '';
+  }).trim() || base;
+  if (!base || /^(?:track|audio|music|unknown|untitled|트랙|제목 없음|곡)?[\s_.-]*\d*$/i.test(base) || /^[0-9a-f-]{16,}$/i.test(base)) return {title: tag.title || base || file, artist: tag.artist || ''};
+  const m = base.split(/\s+[-–—]\s+/);
+  if (m.length < 2) return {title: base, artist: tag.artist || ''};
+  const last = plain(m[m.length - 1]), who = [tag.artist, dirs[dirs.length - 1]].map(plain).filter(Boolean);   // 「제목 - 가수」 차례인지는 태그의 가수나 폴더 이름으로 안다
+  if (last && who.includes(last) && !who.includes(plain(m[0]))) return {title: m.slice(0, -1).join(' - '), artist: m[m.length - 1]};
+  return {title: m.slice(1).join(' - '), artist: m[0]};
+}
+// 저장해 둔 이름(예전에는 태그가 먼저였음)을 파일명 기준으로 바로잡는다. 바뀌었으면 틀린 제목으로 단 분위기도 지워 다시 묻게 한다
+function rename(t) {
+  const n = nameOf(t.key, t), same = plain(n.title) === plain(t.title) && plain(n.artist) === plain(t.artist);
+  const changed = n.title !== t.title || n.artist !== t.artist;
+  t.title = n.title; t.artist = n.artist;
+  if (!same) delete t.mood;
+  return changed;
 }
 function tagsOf(ab) {
   const b = new Uint8Array(ab);
