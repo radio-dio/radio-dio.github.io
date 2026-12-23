@@ -1006,6 +1006,18 @@ function outside() {
   if (tail) { tail.d.pause(); tail = null; }
   $('state').textContent = '잠시 멈췄어요.';
 }
+// 새 판이 올라왔는데 폰이 남겨 둔 옛 페이지를 열었으면 한 번만 새로 연다(주소마다 ?ch=… 따로 남아서 채널 따라 옛 판이 보일 수 있음). 듣는 중이거나 메뉴를 열어 둔 동안은 하지 않음
+async function newerPage() {
+  const idle = () => !document.hidden && st.i < 0 && !st.playing && !document.querySelector('.knob[aria-expanded=true]');
+  if (!idle()) return;
+  try {
+    const r = await fetch(location.href, {cache: 'no-cache'}), lm = r.ok && r.headers.get('last-modified');
+    if (!lm || Date.parse(lm) - Date.parse(document.lastModified) < 2000 || sessionStorage.getItem('radio-fresh') === lm || !idle()) return;
+    sessionStorage.setItem('radio-fresh', lm); location.reload();
+  } catch (e) {}
+}
+newerPage();
+document.addEventListener('visibilitychange', newerPage);
 document.addEventListener('freeze', () => note('크롬이 페이지를 멈춤', st.playing));
 document.addEventListener('resume', () => note('페이지 다시 움직임'));
 if (store.get('onair') === '1') note(document.wasDiscarded ? '크롬이 페이지를 내렸음' : '재생 중에 앱이 닫혔음', true);
@@ -1648,24 +1660,6 @@ document.querySelectorAll('.bandsw button').forEach(b => b.addEventListener('cli
 }));
 loadChannel();
 checkStore(true);
-// 새 판이 올라왔으면 스스로 새로 연다(크롬이 예전 화면을 10분쯤 기억함). 방송을 시작했거나 목소리를 만드는 중이면 건드리지 않음
-let page = null, looked = 0;
-async function freshen() {
-  if (Date.now() - looked < 60000) return;
-  looked = Date.now();
-  try {
-    const url = location.pathname, get = async cache => { const r = await fetch(url, {cache}); return r.ok ? r.text() : null; };
-    if (page == null) page = await get('force-cache');
-    const now = await get('no-cache');
-    if (!page || !now || now === page || st.i >= 0 || st.playing) return;
-    const mark = String(now.length) + dice(now);
-    if (sessionStorage.getItem('fresh') === mark) return;      // 같은 판으로 두 번 새로 열지 않음
-    sessionStorage.setItem('fresh', mark);
-    location.reload();
-  } catch (e) {}
-}
-freshen();
-document.addEventListener('visibilitychange', () => { if (!document.hidden) freshen(); });
 }
 </script>
 </body>
