@@ -56,13 +56,14 @@ button{cursor:pointer}
 :root[data-ch=space] #play{background:radial-gradient(circle at 40% 35%,#e4dcfb,var(--rose) 60%,#9d8dd2)}
 :root[data-ch=now]{--rose:#efcb7f;--rose2:#b8934a}
 :root[data-ch=now] #play{background:radial-gradient(circle at 40% 35%,#f9e7bd,var(--rose) 60%,#cfa657)}
-/* Now: 무엇을 하는지 고르는 단추. 글 화면 맨 아래에 늘 보인다 */
+/* Now: 무엇을 하는지 고르는 단추. 글 화면 맨 위에 아이콘 한 줄, 고른 것의 이름은 바로 아래 줄(#sub)에 나온다 */
 #scenes{display:none}
 :root[data-ch=now] #now{display:flex;flex-direction:column}
 :root[data-ch=now] #now>*{flex:none}
-:root[data-ch=now] #scenes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin-top:auto;padding-top:14px}
-#scenes button{min-height:42px;padding:0;border-radius:99px;border:1px solid var(--line);background:#141c37;color:var(--mute);font:500 12px var(--font-mono)}
-#scenes button[aria-pressed=true]{background:var(--rose);border-color:var(--rose);color:#2a200c}
+:root[data-ch=now] #scenes{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;position:sticky;top:-14px;z-index:1;margin:-14px -10px 12px;padding:6px 0;background:#0b1020;border-bottom:1px solid var(--line)}
+#scenes button{display:grid;place-items:center;height:44px;padding:0;border:0;border-radius:14px;background:none;color:var(--mute);transition:background .3s,color .3s}
+#scenes svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#scenes button[aria-pressed=true]{background:var(--rose);color:#2a200c}
 :root[data-ch=now] #p-show .seg,:root[data-ch=now]:not([data-scene=weather]) #p-music .seg,:root[data-ch=now] #past,:root[data-ch=now] #p-order h2:first-child{display:none}
 @media(max-width:380px){.bandsw button{font-size:12px}}
 .grille{height:34px;border-radius:12px;margin-bottom:12px;background:radial-gradient(circle,#0b1020 1.7px,transparent 2.2px) 3px 3px/9px 9px,linear-gradient(#2a3864,#222e54);box-shadow:inset 0 2px 6px #0007}
@@ -120,6 +121,7 @@ button{cursor:pointer}
   <div class="bandrow"><div class="bandsw" role="group" aria-label="채널"><button data-ch="night" aria-pressed="true">Night</button><button data-ch="drive" aria-pressed="false">Drive</button><button data-ch="space" aria-pressed="false">Space</button><button data-ch="now" aria-pressed="false">Now</button></div></div>
   <div class="dialwin"><div class="dial" id="dial"><div class="scale"></div><div id="needle"></div></div></div>
   <div id="now" aria-live="polite">
+    <div id="scenes" role="group" aria-label="지금 하는 일"><button data-s="walk" aria-label="Walk, 산책" title="Walk"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="13" cy="4" r="1.8"/><path d="M12.6 8.6 11 14.2l3.2 2.9 1.1 4.6M11 14.2l-1 3.8-3 3.6M12.6 8.6 8.7 10.6 8 14M12.6 8.6l2 3.1 3.1 1.2"/></svg></button><button data-s="workout" aria-label="Workout, 운동" title="Workout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 12h7M7 6.5v11M17 6.5v11M3.6 9v6M20.4 9v6"/></svg></button><button data-s="labor" aria-label="Labor, 몸 쓰는 일" title="Labor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.6 10.6 4.2 19a1.7 1.7 0 0 0 2.4 2.4l8.4-8.4"/><path d="M8.6 5.2c3-2.4 6.6-2.4 9 0l3.6 3.6-4.4 4.4-6-6c-.7-.7-1.400-1.500-2.200-2z"/></svg></button><button data-s="desk" aria-label="Desk, 글쓰기 같은 작업" title="Desk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 20 1.100-4.600L16.400 4.100a1.900 1.900 0 0 1 2.700 0l.8.8a1.900 1.900 0 0 1 0 2.700L8.600 18.900z"/><path d="m14 6.500 3.500 3.500"/></svg></button><button data-s="road" aria-label="Road, 운전" title="Road"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.300"/><path d="M9.700 12H3.200M14.300 12h6.500M12 14.300V21"/></svg></button><button data-s="sleep" aria-label="Sleep, 취침" title="Sleep"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.300A8.500 8.500 0 1 1 9.700 4a6.800 6.800 0 0 0 10.300 10.300z"/></svg></button><button data-s="weather" aria-label="Weather, 날씨" title="Weather"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2.800v1.400M2.800 8h1.400M4.300 4.300l1 1M11.700 4.300l-1 1M5.500 10.200A3.300 3.300 0 1 1 11 7"/><path d="M9.500 20h7.700a3.900 3.900 0 0 0 .5-7.800 5.500 5.500 0 0 0-10.500 1.300A3.300 3.300 0 0 0 9.500 20z"/></svg></button></div>
     <div id="sub">RADIODIO</div>
     <div id="nowLabel">오늘 방송을 불러오는 중…</div>
     <div id="nowText"></div>
@@ -129,7 +131,6 @@ button{cursor:pointer}
       <div class="chips" id="sChips"></div>
       <div class="bar"><div id="prog"></div></div>
     </div>
-    <div id="scenes" role="group" aria-label="지금 하는 일"><button data-s="walk">Walk</button><button data-s="workout">Workout</button><button data-s="labor">Labor</button><button data-s="desk">Desk</button><button data-s="road">Road</button><button data-s="sleep">Sleep</button><button data-s="weather">Weather</button></div>
   </div>
   <div class="ctl">
     <button id="prev" aria-label="이전 순서로"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 5v14l-9-7zM6 5h3v14H6z"/></svg>이전</button>
@@ -947,7 +948,7 @@ const firstTalk = () => prog.find(x => x.kind === 'talk');
 function showSong(x) {
   const t = x.t;
   $('nowText').hidden = true; $('song').hidden = false;
-  $('nowLabel').textContent = CH === 'now' ? `${NOW[scene].name} · Track ${x.n}` : `Track ${x.n} / ${info.main + info.slow}` + (x.mood !== 'main' ? ' · Slow' : '') + (x.last ? ' · Fade out' : '');
+  $('nowLabel').textContent = CH === 'now' ? `Track ${x.n}` : `Track ${x.n} / ${info.main + info.slow}` + (x.mood !== 'main' ? ' · Slow' : '') + (x.last ? ' · Fade out' : '');
   $('sTitle').textContent = `「${t.title}」`;
   $('sArtist').textContent = t.sample ? '견본으로 만든 연주곡' : (t.artist || '가수 정보 없음');
   st.base = gainOf(t) * (x.mood === 'slow' ? Math.max(0.4, 1 - 0.12 * (x.step || 0)) : 1);
