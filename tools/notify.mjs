@@ -6,7 +6,7 @@ const MIN = 60000, HOUR = 60 * MIN, KST = 9 * HOUR;
 const SLOTS = [{ch: 'drive', hour: 9}, {ch: 'space', hour: 12, day: 6}, {ch: 'night', hour: 21}];
 const LEAD = 5 * MIN;            // 알림 뒤 연주곡이 나오는 시간
 const LATE = 45 * MIN;           // 이만큼까지 늦은 것은 바로 보낸다
-export const WAIT = 330 * MIN;   // 이보다 먼 시각은 다음 실행에 맡긴다(실행 하나는 여섯 시간까지)
+export const WAIT = 345 * MIN;   // 이보다 먼 시각은 다음 실행에 맡긴다(실행 하나는 여섯 시간까지)
 
 // 지금 맡을 방송: 조금 전에 지난 것부터 가까운 차례로 {ch, date, t}
 export function due(now) {
