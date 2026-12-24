@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>RADIODIO Live Test</title>
+<meta name="theme-color" content="#0d1222">
+<link rel="icon" type="image/png" href="../icons/favicon-64.png?v=3">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@800&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#0d1222;color:#f6ead2;font:16px/1.6 "Pretendard Variable",Pretendard,system-ui,sans-serif;text-align:justify;padding:24px 16px}
+main{max-width:480px;margin:0 auto}
+h1{font:800 28px Archivo,Arial,sans-serif;margin:0 0 20px}
+h2{font-size:19px;margin:32px 0 8px}
+p{margin:0 0 12px}
+#box{background:#141c37;border:1px solid #33416c;border-radius:22px;padding:22px 18px;text-align:center}
+#clock{font:500 56px/1.1 "IBM Plex Mono",monospace;margin:4px 0 8px}
+#state{margin:0;color:#b9c1dc}
+button{display:block;width:100%;min-height:50px;margin:10px 0;border:1px solid #4a5a8c;border-radius:99px;background:none;color:inherit;font:inherit;font-weight:600;cursor:pointer}
+button.main{background:#f0a3a0;border-color:#f0a3a0;color:#1a1420}
+#note{color:#f0a3a0;min-height:1.6em}
+pre{white-space:pre-wrap;text-align:left;font:500 12px/1.7 "IBM Plex Mono",monospace;color:#b9c1dc;margin:0}
+input{width:100%;min-height:54px;border:1px solid #4a5a8c;border-radius:16px;background:#0b1020;color:inherit;font:500 24px "IBM Plex Mono",monospace;text-align:center;letter-spacing:.2em}
+#code{font:500 44px/1.2 "IBM Plex Mono",monospace;letter-spacing:.12em;margin:4px 0}
+</style>
+</head>
+<body>
+<main>
+<h1>RADIODIO</h1>
+<section id="choose">
+  <button id="host" class="main">방송하기</button>
+  <h2>Listen</h2>
+  <input id="num" inputmode="numeric" maxlength="6" placeholder="000000" aria-label="방송 번호 여섯 자리">
+  <button id="join">듣기</button>
+</section>
+<div id="box" hidden>
+  <p id="role"></p>
+  <div id="code"></div>
+  <p id="state"></p>
+  <p id="sub"></p>
+  <button id="share" class="main" hidden>듣는 링크 보내기</button>
+  <button id="stop">그만하기</button>
+</div>
+<h2>Log</h2>
+<pre id="log"></pre>
+<button id="copyLog">기록 복사하기</button>
+</main>
+<script src="peerjs.min.js"></script>
+<script>
+/* 같이 듣기 시험. 방송하는 기기의 소리를 WebRTC로 듣는 기기에 바로 보낸다.
+   PeerJS 공개 서버(0.peerjs.com)는 두 기기가 서로를 찾을 때만 쓴다. 소리는 기기 사이로 바로 가고, 길이 막히면 PeerJS의 중계 서버를 거친다. */
+const $ = id => document.getElementById(id);
+const VOICES = 'https://raw.githubusercontent.com/radio-dio/radio-dio.github.io/audio/night/';
+const PRE = 'radiodio-test-', L = 'radiodio-live-log';
+const OPT = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? {host: 'localhost', port: 9000, path: '/', secure: false} : {};
+const hms = t => new Date(t).toLocaleTimeString('ko-KR', {hour12: false});
+let role = '', lines = []; try { lines = JSON.parse(localStorage.getItem(L)) || []; } catch {}
+function log(s) {
+  lines.push(hms(Date.now()) + ' ' + (document.hidden ? '[화면 꺼짐] ' : '') + s); lines = lines.slice(-60);
+  try { localStorage.setItem(L, JSON.stringify(lines)); } catch {}
+  $('log').textContent = lines.join('\n');
+}
+$('log').textContent = lines.join('\n');
+$('copyLog').onclick = async () => { await navigator.clipboard.writeText(lines.join('\n')); $('copyLog').textContent = '복사했어요'; setTimeout(() => $('copyLog').textContent = '기록 복사하기', 2000); };
+let beat = Date.now();
+function pulse() { const n = Date.now(), g = n - beat, f = beat; beat = n; if (g > 15000 && role) log(hms(f) + '부터 ' + Math.round(g / 1000) + '초 동안 페이지가 멎어 있었음'); }
+document.addEventListener('visibilitychange', () => { if (!role) return; pulse(); log(document.hidden ? '화면을 떠남' : '화면으로 돌아옴'); if (!document.hidden) wake(); });
+// 음악이라 스테레오와 높은 음질로 보낸다(기본은 통화용 음질)
+const music = sdp => sdp.replace(/a=fmtp:(\d+) ([^\r\n]*useinbandfec=1[^\r\n]*)/g, (m, n, p) => 'a=fmtp:' + n + ' ' + p + ';stereo=1;sprop-stereo=1;maxaveragebitrate=160000');
+const open = r => { role = r; $('choose').hidden = true; $('box').hidden = false; };
+let peer = null, wake = () => {};
+
+/* ---------- 방송하는 쪽 ---------- */
+let ctx, out, decks, a, list = [], pos = 0, byButton = false;
+const calls = new Map();
+const count = () => { $('sub').textContent = calls.size ? '듣는 기기 ' + calls.size + '대' : '아직 듣는 기기가 없어요'; };
+async function items() {
+  const its = [['Sign-on', '../signal/night-open.mp3']];
+  try {
+    for (const e of await (await fetch('../episodes/night/index.json')).json()) {
+      const r = await fetch(VOICES + e.date + '.json'); if (!r.ok) continue;
+      const t = (await r.json()).talks.open; if (t) { its.push([e.title, VOICES + t.file]); break; }
+    }
+  } catch { log('목소리 목록을 못 읽음'); }
+  its.push(['Track 1', '../song1.mp3'], ['Track 2', '../song2.mp3'], ['Track 3', '../song3.mp3']);
+  const got = await Promise.all(its.map(async i => { try { const q = await fetch(i[1]); if (!q.ok) throw 0; return [i[0], URL.createObjectURL(await q.blob())]; } catch { log('못 받음: ' + i[0]); return null; } }));
+  return got.filter(Boolean);
+}
+async function play(i) {
+  pos = i % list.length; a = decks[a === decks[0] ? 1 : 0]; a.src = list[pos][1];
+  $('state').textContent = 'On air · ' + list[pos][0];
+  if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({title: list[pos][0], artist: 'RADIODIO'});
+  try { await a.play(); log('트는 중: ' + list[pos][0]); } catch (e) { if (e.name !== 'AbortError') log('못 틂 (' + e.name + ')'); }
+}
+function send(id) {
+  const old = calls.get(id); if (old) old.close();
+  const c = peer.call(id, out.stream, {sdpTransform: music}); calls.set(id, c); count();
+  const pc = c.peerConnection, gone = () => { if (calls.get(id) === c) { calls.delete(id); count(); log('듣는 기기가 나감'); } };
+  pc.addEventListener('connectionstatechange', () => { log('듣는 기기 연결: ' + pc.connectionState); if (pc.connectionState === 'connected') pc.getSenders().forEach(s => { try { const p = s.getParameters(); p.encodings[0].maxBitrate = 160000; s.setParameters(p).catch(() => {}); } catch {} }); if (/failed|closed/.test(pc.connectionState)) gone(); });
+  c.on('close', gone); c.on('error', gone);
+}
+function goHost(code) {
+  peer = new Peer(PRE + code, OPT);
+  peer.on('open', () => { $('code').textContent = code; $('share').hidden = false; log('방송 번호가 열림'); });
+  peer.on('connection', d => { log('듣는 기기가 찾아옴'); d.on('open', () => send(d.peer)); });
+  peer.on('disconnected', () => { log('연결 서버와 떨어짐, 다시 붙는 중 (소리는 그대로 감)'); setTimeout(wake, 3000); });
+  peer.on('error', e => {
+    if (e.type === 'unavailable-id') { log('방송 번호가 쓰이고 있어 새 번호로 바꿈'); peer.destroy(); goHost(newCode()); }
+    else log('연결 오류: ' + e.type);
+  });
+  wake = () => { if (role === 'host' && peer && peer.disconnected && !peer.destroyed) peer.reconnect(); if (ctx && ctx.state !== 'running') ctx.resume(); };
+}
+const newCode = () => String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000);
+$('host').onclick = async () => {
+  open('host'); $('role').textContent = '방송하는 기기 · 방송 번호'; $('code').textContent = '······'; $('state').textContent = '방송을 준비하는 중'; count(); log('방송하기 (1판)');
+  ctx = new AudioContext({latencyHint: 'playback'}); ctx.resume(); out = ctx.createMediaStreamDestination();
+  ctx.onstatechange = () => log('소리 장치: ' + ctx.state);
+  decks = [new Audio(), new Audio()];
+  decks.forEach(x => {
+    const n = ctx.createMediaElementSource(x); n.connect(ctx.destination); n.connect(out);
+    x.addEventListener('timeupdate', () => { pulse(); if (role && x === a && x.duration - x.currentTime < 1.8) play(pos + 1); });
+    x.addEventListener('ended', () => { if (role && x === a) play(pos + 1); });
+    x.addEventListener('playing', () => { byButton = false; });
+    x.addEventListener('pause', () => { if (!role || x !== a || a.ended || byButton) return; log('저절로 멈춤'); setTimeout(() => { if (role && a === x && x.paused && !byButton) x.play().then(() => log('다시 틂'), e => log('다시 못 틂 (' + e.name + ')')); }, 2000); });
+  });
+  if ('mediaSession' in navigator) {
+    navigator.mediaSession.setActionHandler('pause', () => { byButton = true; log('멈춤 단추가 눌림'); a && a.pause(); });
+    navigator.mediaSession.setActionHandler('play', () => { log('재생 단추가 눌림'); ctx.resume(); a && a.play(); });
+  }
+  goHost(newCode());
+  list = await items(); if (role && list.length) play(0);
+};
+$('share').onclick = async () => {
+  const url = location.origin + location.pathname + '?on=' + $('code').textContent;
+  try { if (navigator.share) await navigator.share({title: 'RADIODIO', url}); else { await navigator.clipboard.writeText(url); $('share').textContent = '링크를 복사했어요'; } } catch {}
+};
+
+/* ---------- 듣는 쪽 ---------- */
+const ear = new Audio(); let call = null, link = null, code = '', trying = 0, live = false, last = 0, bytes = 0, lost = 0, since = 0, lastCon = 0, lastTot = 0;
+ear.autoplay = true;
+function dial() {
+  if (role !== 'join' || live) return;
+  trying = Date.now();
+  if (!peer || peer.destroyed) {
+    peer = new Peer(OPT);
+    peer.on('open', dial);
+    peer.on('call', c => { if (call && call !== c) call.close(); call = c; c.answer(undefined, {sdpTransform: music});
+      const pc = c.peerConnection;
+      pc.addEventListener('connectionstatechange', () => { log('방송국 연결: ' + pc.connectionState); if (call === c && /failed|closed/.test(pc.connectionState)) drop(); });
+      c.on('stream', s => { if (call !== c || ear.srcObject === s) return; ear.srcObject = s; pc.getReceivers().forEach(r => { try { r.jitterBufferTarget = 800; } catch {} });
+        ear.play().then(() => {}, e => { if (e.name !== 'AbortError') log('저절로 못 틂 (' + e.name + ')'); }); });
+      c.on('close', () => { if (call === c) drop(); }); });
+    peer.on('disconnected', () => setTimeout(wakeEar, 3000));
+    peer.on('error', e => { log(e.type === 'peer-unavailable' ? '그 번호의 방송이 아직 없음' : '연결 오류: ' + e.type); if (e.type === 'peer-unavailable') $('state').textContent = '방송을 기다리는 중 · 번호를 확인해 주세요'; });
+    return;
+  }
+  if (!peer.open) return;
+  if (link) link.close();
+  link = peer.connect(PRE + code, {reliable: true});
+}
+function drop() { if (!live && !call) return; call = null; live = false; bytes = 0; $('state').textContent = '방송이 끊겨 다시 잇는 중'; log('방송이 끊김, 다시 잇는 중'); trying = 0; }
+function wakeEar() { if (role !== 'join') return; if (peer && peer.disconnected && !peer.destroyed) peer.reconnect(); if (ear.srcObject && ear.paused) ear.play().catch(() => {}); }
+async function watch() {   // 1초마다: 소리가 실제로 오는지 본다
+  pulse();
+  if (role !== 'join') return;
+  if (!live && Date.now() - trying > 7000) dial();
+  const c = call; if (!c || !c.peerConnection) return;
+  let b = 0, con = 0, tot = 0, way = '', st; try { st = await c.peerConnection.getStats(); } catch { return; }
+  st.forEach(r => {
+    if (r.type === 'inbound-rtp' && r.kind === 'audio') { b = r.bytesReceived; con = (r.concealedSamples || 0) - (r.silentConcealedSamples || 0); tot = r.totalSamplesReceived || 0; }
+    if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') { const k = st.get(r.localCandidateId), m = st.get(r.remoteCandidateId); if (k && m) way = k.candidateType === 'relay' || m.candidateType === 'relay' ? '중계 서버를 거침' : k.candidateType === 'host' && m.candidateType === 'host' ? '같은 와이파이로 바로' : '인터넷으로 바로'; }
+  });
+  if (call !== c) return;
+  const n = Date.now();
+  if (b > bytes) {
+    if (!live) { live = true; since = since || n; $('state').textContent = 'On air · 듣는 중'; log('소리가 옴 (' + (way || '길 모름') + ')'); }
+    else if (n - last > 2500) { lost += n - last; log('소리가 ' + ((n - last) / 1000).toFixed(1) + '초 끊겼다가 돌아옴'); }
+    last = n; bytes = b;
+    if (tot > lastTot && lastCon <= con && (con - lastCon) / (tot - lastTot) > .3) log('소리가 고르지 않음');
+    lastCon = con; lastTot = tot;
+    if (ear.paused) ear.play().catch(() => {});
+  } else if (live && n - last > 12000) { lost += n - last; c.close(); drop(); }
+  if (since) $('sub').textContent = Math.floor((n - since) / 60000) + '분 ' + Math.floor((n - since) / 1000) % 60 + '초 · 끊긴 시간 ' + Math.round(lost / 1000) + '초';
+}
+setInterval(watch, 1000);
+let sum = 0; ear.addEventListener('timeupdate', () => { if (Date.now() - last > 3000) watch(); if (live && Date.now() - sum > 300000) { if (sum) log('듣는 중 · 끊긴 시간 모두 ' + Math.round(lost / 1000) + '초'); sum = Date.now(); } });
+ear.addEventListener('pause', () => { if (role === 'join') log('듣기가 멈춤'); });
+$('join').onclick = () => {
+  code = $('num').value.replace(/\D/g, ''); if (code.length !== 6) { $('num').focus(); return; }
+  open('join'); $('role').textContent = '듣는 기기 · 방송 번호'; $('code').textContent = code; $('state').textContent = '방송국을 찾는 중'; log('듣기 (1판)');
+  if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({title: 'On air', artist: 'RADIODIO'});
+  wake = wakeEar; dial();
+};
+$('stop').onclick = () => { log('그만함' + (since ? ' · 끊긴 시간 모두 ' + Math.round(lost / 1000) + '초' : '')); role = ''; if (decks) decks.forEach(x => x.pause()); ear.pause(); if (peer) peer.destroy(); setTimeout(() => location.replace(location.pathname), 300); };
+{ const q = new URLSearchParams(location.search).get('on'); if (/^\d{6}$/.test(q || '')) $('num').value = q; }
+</script>
+</body>
+</html>
