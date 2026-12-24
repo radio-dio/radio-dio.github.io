@@ -70,7 +70,7 @@ $('log').textContent = lines.join('\n');
 /* 카운트다운: 연주곡을 틀어 두고, 시각이 되면 그 여운이 아직 나오는 동안 방송을 겹쳐 튼다.
    끝난 뒤에 이으면 화면이 꺼진 폰에서 끊기고, 무음을 틀면 크롬이 몇 분 뒤 페이지를 얼린다(2026-12-24 작가 폰 기록에서 짐작). */
 let byButton = false, tries = 0, airAt = 0, at = 0, phase = 'idle', list = [], pos = 0, ready = null;
-const WAIT = '../signal/wait.mp3?v=2', WAIT_SEC = 300;   // 기다리는 연주곡. 300초 자리가 방송 시작이고 그 뒤 6초는 여운(tools/make_wait.py)
+const WAIT = '../signal/wait.mp3?v=3', WAIT_SEC = 300;   // 기다리는 연주곡. 300초 자리가 방송 시작이고 그 뒤 6초는 여운(tools/make_wait.py)
 async function prepare() {
   const items = [['Sign-on', '../signal/night-open.mp3']];
   try {
@@ -180,8 +180,8 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && phase === 'wait' && sil.paused) sil.play().then(() => log('기다리던 소리를 다시 틂'), () => { $('wait').hidden = false; });
 });
 
-$('one').onclick = () => { log('1분 시험 (7판)'); arm(Date.now() + 60000); };
-$('ten').onclick = () => { log('5분 시험 (7판)'); arm(Date.now() + 300000); };
+$('one').onclick = () => { log('1분 시험 (8판)'); arm(Date.now() + 60000); };
+$('ten').onclick = () => { log('5분 시험 (8판)'); arm(Date.now() + 300000); };
 $('stop').onclick = () => stop('멈췄어요');
 $('wait').onclick = () => { if (phase === 'air') playItem('직접 누름'); else arm(at); };
 $('copyLog').onclick = async () => { await navigator.clipboard.writeText(lines.join('\n')); $('copyLog').textContent = '복사했어요'; setTimeout(() => $('copyLog').textContent = '기록 복사하기', 2000); };
@@ -220,7 +220,7 @@ const q = Number(new URLSearchParams(location.search).get('at'));
 if (q) {
   const d = q - Date.now();
   history.replaceState(null, '', './');
-  log('알림으로 열림 (7판)');
+  log('알림으로 열림 (8판)');
   if (d > 3600000 || d < -1800000) $('state').textContent = '지난 예고예요';
   else arm(Math.max(q, Date.now() + 1000));
 }

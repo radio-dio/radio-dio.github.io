@@ -147,9 +147,9 @@ def pluck(p,dur,vel,lead,rng):
     if lead and dur>1.3:      # 긴 음 끝의 아주 얕은 떨림
         e=np.clip((t/SR-.45)/.6,0,1); pos=pos+np.cumsum(e*np.sin(2*np.pi*4.7*t/SR))*ratio*.0022
     pos=np.clip(pos,0,len(x)-1.01); y=np.interp(pos,np.arange(len(x)),x)
-    f0=440*2**((p-69)/12); cut=min(3200,(420+2.3*f0)*(.75+vel/200)*(1.1 if lead else .85))
+    f0=440*2**((p-69)/12); cut=min(4200,(560+2.9*f0)*(.75+vel/200)*(1.1 if lead else .85))
     y=sosfilt(butter(2,cut/(SR/2),output='sos'),y)
-    tt=t/SR; y*=np.sin(np.minimum(1,tt/.014)*np.pi/2)**2*(1-.5*np.exp(-tt/.04))      # 손톱이 아니라 살로 뜯은 듯한 첫 소리
+    tt=t/SR; y*=np.sin(np.minimum(1,tt/.014)*np.pi/2)**2*(1-.56*np.exp(-tt/.045))      # 손톱이 아니라 살로 뜯은 듯한 첫 소리
     rel=.45 if lead else .35; y*=np.clip((dur+rel-tt)/rel,0,1)**1.5
     f=min(m,int(.12*SR)); y[-f:]*=np.linspace(1,0,f)
     return y*10**((vel-70)/48)
