@@ -52,7 +52,8 @@ pre{white-space:pre-wrap;text-align:left;font:500 12px/1.7 "IBM Plex Mono",monos
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const a = new Audio(), sil = new Audio();   // a: 방송, sil: 기다리는 동안의 작은 소리
+const decks = [new Audio(), new Audio()], sil = new Audio();
+let a = decks[0];   // a: 지금 나오는 방송(둘을 번갈아 써서 다음 것을 겹쳐 튼다), sil: 기다리는 동안의 작은 소리
 const VOICES = 'https://raw.githubusercontent.com/radio-dio/radio-dio.github.io/audio/night/';
 const K = 'radiodio-test-push', L = 'radiodio-test-log';
 const hms = t => new Date(t).toLocaleTimeString('ko-KR', {hour12: false});
@@ -69,7 +70,7 @@ $('log').textContent = lines.join('\n');
 /* 카운트다운: 작은 소리를 틀어 두고, 시각이 되면 그것이 아직 나오는 동안 방송을 겹쳐 튼다.
    3판: 소리가 전혀 없는 음원은 크롬이 '소리 나는 페이지'로 치지 않아 뒤에서 5분쯤 뒤 페이지를 얼리는 것으로 짐작해, 아주 작은 소리를 넣음. 4판: 그 소리를 파도로(작가 요청).
    첫 판(음원이 끝난 뒤 방송)은 작가 폰에서 화면이 꺼진 채 1초 만에 멈춘 적이 있다(2026-12-24, 네 번 가운데 두 번). */
-let retried = false, airAt = 0, at = 0, phase = 'idle', list = [], pos = 0, ready = null, srcUrl = '';
+let byButton = false, tries = 0, airAt = 0, at = 0, phase = 'idle', list = [], pos = 0, ready = null, srcUrl = '';
 const RATE = 11025;
 function waves(ms) {   // 그 자리에서 만드는 파도 소리. 물결마다 크기와 간격이 다르고, 물러간 사이에도 완전히 조용해지지는 않는다
   const n = Math.max(800, Math.round(ms * RATE / 1000)), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf), d = new Int16Array(buf, 44);
@@ -106,12 +107,16 @@ async function prepare() {
     }
   } catch { log('목소리 목록을 못 읽음'); }
   items.push(['Track 1', '../song1.mp3']);
+  // 넘어갈 때 인터넷을 기다리지 않게 미리 통째로 받아 둔다
+  await Promise.all(items.map(async it => {
+    try { const q = await fetch(it[1]); if (!q.ok) throw 0; it[1] = URL.createObjectURL(await q.blob()); } catch { log('미리 못 받음: ' + it[0]); }
+  }));
   return items;
 }
 async function arm(t) {
   at = t; phase = 'wait'; ready = prepare();
   if (srcUrl) URL.revokeObjectURL(srcUrl);
-  a.pause(); sil.volume = 1; sil.src = srcUrl = waves(at - Date.now() + 60000);
+  decks.forEach(x => x.pause()); sil.volume = 1; sil.src = srcUrl = waves(at - Date.now() + 60000);
   $('stop').hidden = false; $('state').textContent = hms(at) + '에 Night 방송을 시작해요';
   try { await sil.play(); $('wait').hidden = true; log('기다리기 시작, 예정 ' + hms(at)); }
   catch (e) {
@@ -121,40 +126,60 @@ async function arm(t) {
 }
 async function onair(by) {
   if (phase !== 'wait') return;
-  phase = 'air'; retried = false; airAt = Date.now();
+  phase = 'air'; tries = 0; byButton = false; airAt = Date.now();
   log(sil.paused ? '기다리던 소리가 멈춰 있었음' : '기다리던 소리 위에 겹쳐 틂');
   list = await ready; pos = 0;
   if (phase === 'air') playItem(by);
 }
 async function playItem(by) {
+  a = decks[a === decks[0] ? 1 : 0];   // 앞의 것은 제 끝까지 나오게 두고 다른 쪽에서 시작
   a.src = list[pos][1];
   $('clock').textContent = 'On air'; $('state').textContent = list[pos][0];
   if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({title: list[pos][0], artist: 'RADIODIO'});
   try {
     await a.play(); $('wait').hidden = true;
-    if (by) log('방송 시작 (' + by + '), 예정보다 ' + ((Date.now() - at) / 1000).toFixed(1) + '초 뒤'); else log('다음 순서: ' + list[pos][0]);
+    if (by) log('방송 시작 (' + by + '), 예정보다 ' + ((Date.now() - at) / 1000).toFixed(1) + '초 뒤'); else log('겹쳐서 다음 순서: ' + list[pos][0]);
   } catch (e) { if (e.name !== 'AbortError') { $('wait').hidden = false; log('방송을 저절로 못 틂 (' + e.name + ')'); } }
 }
 function stop(why) {
-  phase = 'idle'; a.pause(); sil.pause(); $('stop').hidden = $('wait').hidden = true;
+  phase = 'idle'; decks.forEach(x => x.pause()); sil.pause(); $('stop').hidden = $('wait').hidden = true;
   $('clock').textContent = '--:--'; $('state').textContent = why; log(why);
 }
-a.addEventListener('ended', () => {
-  if (phase === 'air') { if (++pos < list.length) playItem(); else stop('시험 방송이 끝났어요'); }
+function next() { if (++pos < list.length) playItem(); else stop('시험 방송이 끝났어요'); }
+decks.forEach(x => {
+  x.addEventListener('timeupdate', () => {
+    if (phase !== 'air' || x !== a) return;
+    if (pos < list.length - 1 && x.duration - x.currentTime < 1.8) { next(); return; }
+    fadeWaves();
+  });
+  x.addEventListener('ended', () => { if (phase === 'air' && x === a) next(); });
+  x.addEventListener('error', () => { if (phase === 'air' && x === a) { log('못 엶: ' + list[pos][0]); next(); } });
+  x.addEventListener('playing', () => { byButton = false; });
+  x.addEventListener('pause', () => paused(x));
 });
-a.addEventListener('pause', () => {
-  if (phase !== 'air' || a.ended) return;
-  log('바깥에서 멈춤');
-  if (retried || Date.now() - airAt > 6000) return;
-  retried = true;   // 시작하자마자 멈추면 한 번만 다시 튼다
-  setTimeout(() => { if (phase === 'air' && a.paused) a.play().then(() => log('다시 틂'), e => log('다시 못 틂 (' + e.name + ')')); }, 300);
-});
-sil.addEventListener('pause', () => { if (phase === 'wait') log('기다리던 소리가 바깥에서 멈춤'); });
+/* 멈춤의 까닭 가르기: 잠금 화면·알림·이어폰의 단추는 아래 처리기를 거치고, 폰이나 다른 앱이 끊으면 거치지 않는다 */
+
+if ('mediaSession' in navigator) {
+  const on = (k, f) => { try { navigator.mediaSession.setActionHandler(k, f); } catch {} };
+  on('pause', () => { byButton = true; log('멈춤 단추가 눌림 (잠금 화면·알림·이어폰)'); (phase === 'air' ? a : sil).pause(); });
+  on('play', () => { byButton = false; log('재생 단추가 눌림 (잠금 화면·알림·이어폰)'); (phase === 'air' ? a : sil).play().catch(() => {}); });
+}
+function paused(x) {
+  if (phase !== 'air' || x !== a || a.ended || byButton) return;
+  const i = pos, at0 = a.currentTime;
+  log('저절로 멈춤: ' + list[i][0] + ' ' + Math.round(at0) + '초 자리');
+  if (tries >= 3) return;
+  const wait = Date.now() - airAt < 6000 ? 300 : 2000;   // 시작하자마자면 바로, 아니면 2초 뒤에. 한 방송에 세 번까지
+  tries++;
+  setTimeout(() => { if (phase === 'air' && pos === i && a.paused && !byButton) a.play().then(() => log('다시 틂'), e => log('다시 못 틂 (' + e.name + ')')); }, wait);
+}
+sil.addEventListener('pause', () => { if (phase === 'wait' && !byButton) log('기다리던 소리가 저절로 멈춤'); });
 sil.addEventListener('timeupdate', () => { pulse(); if (phase === 'wait' && Date.now() >= at) onair('소리'); });
-a.addEventListener('timeupdate', () => { if (phase !== 'air' || sil.paused) return;
+function fadeWaves() {
+  if (sil.paused) return;
   const t = (Date.now() - airAt) / 6000;   // 방송 밑에서 파도가 잦아든다
   if (t >= 1) sil.pause(); else sil.volume = 1 - t;
-});
+}
 a.addEventListener('error', () => { if (phase === 'air') { log('못 엶: ' + list[pos][0]); if (++pos < list.length) playItem(); else stop('시험 방송이 끝났어요'); } });
 let beat = Date.now();   // 페이지가 얼었다 깨면 얼마나 멎어 있었는지 남긴다
 function pulse() {
@@ -176,8 +201,8 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && phase === 'wait' && sil.paused) sil.play().then(() => log('기다리던 소리를 다시 틂'), () => { $('wait').hidden = false; });
 });
 
-$('one').onclick = () => { log('1분 시험 (4판)'); arm(Date.now() + 60000); };
-$('ten').onclick = () => { log('10분 시험 (4판)'); arm(Date.now() + 600000); };
+$('one').onclick = () => { log('1분 시험 (5판)'); arm(Date.now() + 60000); };
+$('ten').onclick = () => { log('10분 시험 (5판)'); arm(Date.now() + 600000); };
 $('stop').onclick = () => stop('멈췄어요');
 $('wait').onclick = () => { if (phase === 'air') playItem('직접 누름'); else arm(at); };
 $('copyLog').onclick = async () => { await navigator.clipboard.writeText(lines.join('\n')); $('copyLog').textContent = '복사했어요'; setTimeout(() => $('copyLog').textContent = '기록 복사하기', 2000); };
@@ -216,7 +241,7 @@ const q = Number(new URLSearchParams(location.search).get('at'));
 if (q) {
   const d = q - Date.now();
   history.replaceState(null, '', './');
-  log('알림으로 열림 (4판)');
+  log('알림으로 열림 (5판)');
   if (d > 3600000 || d < -1800000) $('state').textContent = '지난 예고예요';
   else arm(Math.max(q, Date.now() + 1000));
 }
