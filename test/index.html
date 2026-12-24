@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>RADIODIO Test</title>
+<meta name="theme-color" content="#0d1222">
+<link rel="icon" type="image/png" href="../icons/favicon-64.png?v=3">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@800&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#0d1222;color:#f6ead2;font:16px/1.6 "Pretendard Variable",Pretendard,system-ui,sans-serif;text-align:justify;padding:24px 16px}
+main{max-width:480px;margin:0 auto}
+h1{font:800 28px Archivo,Arial,sans-serif;margin:0 0 20px}
+h2{font-size:19px;margin:32px 0 8px}
+p{margin:0 0 12px}
+#box{background:#141c37;border:1px solid #33416c;border-radius:22px;padding:22px 18px;text-align:center}
+#clock{font:500 56px/1.1 "IBM Plex Mono",monospace;margin:4px 0 8px}
+#state{margin:0;color:#b9c1dc}
+button{display:block;width:100%;min-height:50px;margin:10px 0;border:1px solid #4a5a8c;border-radius:99px;background:none;color:inherit;font:inherit;font-weight:600;cursor:pointer}
+button.main{background:#f0a3a0;border-color:#f0a3a0;color:#1a1420}
+#note{color:#f0a3a0;min-height:1.6em}
+pre{white-space:pre-wrap;text-align:left;font:500 12px/1.7 "IBM Plex Mono",monospace;color:#b9c1dc;margin:0}
+</style>
+</head>
+<body>
+<main>
+<h1>RADIODIO</h1>
+<div id="box">
+  <div id="clock">--:--</div>
+  <p id="state">아직 예고가 없어요</p>
+  <button id="wait" class="main" hidden>눌러서 기다리기</button>
+  <button id="stop" hidden>멈추기</button>
+</div>
+
+<h2>Countdown</h2>
+<button id="one">1분 카운트다운 해 보기</button>
+
+<h2>Notification</h2>
+<button id="allow">알림 허용하기</button>
+<button id="copy" hidden>등록 글 복사하기</button>
+<p id="note" role="status"></p>
+
+<h2>Log</h2>
+<pre id="log"></pre>
+<button id="copyLog">기록 복사하기</button>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const a = new Audio();
+const VOICES = 'https://raw.githubusercontent.com/radio-dio/radio-dio.github.io/audio/night/';
+const K = 'radiodio-test-push', L = 'radiodio-test-log';
+const hms = t => new Date(t).toLocaleTimeString('ko-KR', {hour12: false});
+
+let lines = []; try { lines = JSON.parse(localStorage.getItem(L)) || []; } catch {}
+function log(s) {
+  lines.push(hms(Date.now()) + ' ' + (document.hidden ? '[화면 꺼짐] ' : '') + s);
+  lines = lines.slice(-40);
+  try { localStorage.setItem(L, JSON.stringify(lines)); } catch {}
+  $('log').textContent = lines.join('\n');
+}
+$('log').textContent = lines.join('\n');
+
+/* 카운트다운: 남은 시간만큼의 소리 없는 음원을 틀어 두고, 그것이 끝나면 방송으로 넘어간다.
+   화면이 꺼져 타이머가 늦어져도 소리의 끝은 제때 오기를 기대한 구조. 둘 가운데 먼저 온 쪽이 시작시킨다. */
+let at = 0, phase = 'idle', list = [], pos = 0, ready = null, srcUrl = '';
+function silence(ms) {
+  const n = Math.max(800, Math.round(ms * 8)), b = new Uint8Array(44 + n).fill(128), v = new DataView(b.buffer);
+  const s = (o, t) => [...t].forEach((c, i) => b[o + i] = c.charCodeAt(0));
+  s(0, 'RIFF'); v.setUint32(4, 36 + n, true); s(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); s(36, 'data'); v.setUint32(40, n, true);
+  return URL.createObjectURL(new Blob([b], {type: 'audio/wav'}));
+}
+async function prepare() {
+  const items = [['Sign-on', '../signal/night-open.mp3']];
+  try {
+    const eps = await (await fetch('../episodes/night/index.json')).json();
+    for (const e of eps) {
+      const r = await fetch(VOICES + e.date + '.json');
+      if (!r.ok) continue;
+      const t = (await r.json()).talks.open;
+      if (t) { items.push([e.title, VOICES + t.file]); break; }
+    }
+  } catch { log('목소리 목록을 못 읽음'); }
+  items.push(['Track 1', '../song1.mp3']);
+  return items;
+}
+async function arm(t) {
+  at = t; phase = 'wait'; ready = prepare();
+  if (srcUrl) URL.revokeObjectURL(srcUrl);
+  a.src = srcUrl = silence(at - Date.now());
+  $('stop').hidden = false; $('state').textContent = hms(at) + '에 Night 방송을 시작해요';
+  try { await a.play(); $('wait').hidden = true; log('기다리기 시작, 예정 ' + hms(at)); }
+  catch (e) {
+    if (e.name === 'AbortError') return;
+    $('wait').hidden = false; log('저절로 못 틂, 한 번 눌러야 함 (' + e.name + ')');
+  }
+}
+async function onair(by) {
+  if (phase !== 'wait') return;
+  phase = 'air';
+  list = await ready; pos = 0;
+  if (phase === 'air') playItem(by);
+}
+async function playItem(by) {
+  a.src = list[pos][1];
+  $('clock').textContent = 'On air'; $('state').textContent = list[pos][0];
+  if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({title: list[pos][0], artist: 'RADIODIO'});
+  try {
+    await a.play(); $('wait').hidden = true;
+    if (by) log('방송 시작 (' + by + '), 예정보다 ' + ((Date.now() - at) / 1000).toFixed(1) + '초 뒤'); else log('다음 순서: ' + list[pos][0]);
+  } catch (e) { if (e.name !== 'AbortError') { $('wait').hidden = false; log('방송을 저절로 못 틂 (' + e.name + ')'); } }
+}
+function stop(why) {
+  phase = 'idle'; a.pause(); $('stop').hidden = $('wait').hidden = true;
+  $('clock').textContent = '--:--'; $('state').textContent = why; log(why);
+}
+a.addEventListener('ended', () => {
+  if (phase === 'wait') onair('소리 끝');
+  else if (phase === 'air') { if (++pos < list.length) playItem(); else stop('시험 방송이 끝났어요'); }
+});
+a.addEventListener('pause', () => { if (phase !== 'idle' && !a.ended) log('바깥에서 멈춤'); });
+a.addEventListener('error', () => { if (phase === 'air') { log('못 엶: ' + list[pos][0]); if (++pos < list.length) playItem(); else stop('시험 방송이 끝났어요'); } });
+setInterval(() => {
+  if (phase !== 'wait') return;
+  const s = Math.max(0, Math.ceil((at - Date.now()) / 1000));
+  $('clock').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+  if (!s) onair('시계');
+}, 250);
+document.addEventListener('visibilitychange', () => { if (phase !== 'idle') log(document.hidden ? '화면을 떠남' : '화면으로 돌아옴'); });
+
+$('one').onclick = () => { log('1분 시험'); arm(Date.now() + 60000); };
+$('stop').onclick = () => stop('멈췄어요');
+$('wait').onclick = () => { if (phase === 'air') playItem('직접 누름'); else arm(at); };
+$('copyLog').onclick = async () => { await navigator.clipboard.writeText(lines.join('\n')); $('copyLog').textContent = '복사했어요'; setTimeout(() => $('copyLog').textContent = '기록 복사하기', 2000); };
+
+/* 알림 등록: 보내는 열쇠를 이 폰에서 만든다. 등록 글은 GitHub 비밀값에만 넣는다. */
+const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+async function register() {
+  if (!('serviceWorker' in navigator && 'PushManager' in window)) throw new Error('이 브라우저는 알림을 받을 수 없어요. 크롬에서 열어 주세요.');
+  if (await Notification.requestPermission() !== 'granted') throw new Error('알림이 허용되지 않았어요. 크롬의 사이트 설정에서 알림을 켜 주세요.');
+  let v = null; try { v = JSON.parse(localStorage.getItem(K)); } catch {}
+  if (!v) {
+    const p = await crypto.subtle.generateKey({name: 'ECDSA', namedCurve: 'P-256'}, true, ['sign']);
+    v = {pub: b64(await crypto.subtle.exportKey('raw', p.publicKey)), priv: (await crypto.subtle.exportKey('jwk', p.privateKey)).d};
+    localStorage.setItem(K, JSON.stringify(v));
+  }
+  await navigator.serviceWorker.register('sw.js');
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (sub && b64(sub.options.applicationServerKey) !== v.pub) { await sub.unsubscribe(); sub = null; }
+  sub = sub || await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: unb64(v.pub)});
+  return JSON.stringify({...v, sub});
+}
+let text = '';
+$('allow').onclick = async () => {
+  $('note').textContent = '등록하는 중…';
+  try { text = await register(); $('copy').hidden = false; $('allow').hidden = true; $('note').textContent = '허용됐어요. 이제 등록 글을 복사해 주세요.'; log('알림 등록됨'); }
+  catch (e) { $('note').textContent = e.message; log('알림 등록 실패: ' + e.message); }
+};
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(text); $('note').textContent = '복사했어요. GitHub 비밀값 PUSH_TEST에만 넣어 주세요.'; }
+  catch { $('note').textContent = '복사하지 못했어요. 다시 눌러 주세요.'; }
+};
+
+const q = Number(new URLSearchParams(location.search).get('at'));
+if (q) {
+  const d = q - Date.now();
+  history.replaceState(null, '', './');
+  log('알림으로 열림');
+  if (d > 3600000 || d < -1800000) $('state').textContent = '지난 예고예요';
+  else arm(Math.max(q, Date.now() + 1000));
+}
+</script>
+</body>
+</html>
