@@ -107,7 +107,7 @@ function send(id) {
 function goHost(code) {
   peer = new Peer(PRE + code, OPT);
   peer.on('open', () => { $('code').textContent = code; $('share').hidden = false; log('방송 번호가 열림'); });
-  peer.on('connection', d => { log('듣는 기기가 찾아옴'); d.on('open', () => send(d.peer)); });
+  peer.on('connection', d => { log('듣는 기기가 찾아옴'); send(d.peer); });   // 찾아온 것만 알면 되므로 이 데이터 길이 열리기를 기다리지 않고 바로 소리를 보낸다
   peer.on('disconnected', () => { log('연결 서버와 떨어짐, 다시 붙는 중 (소리는 그대로 감)'); setTimeout(wake, 3000); });
   peer.on('error', e => {
     if (e.type === 'unavailable-id') { log('방송 번호가 쓰이고 있어 새 번호로 바꿈'); peer.destroy(); goHost(newCode()); }
@@ -117,7 +117,7 @@ function goHost(code) {
 }
 const newCode = () => String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000);
 $('host').onclick = async () => {
-  open('host'); $('role').textContent = '방송하는 기기 · 방송 번호'; $('code').textContent = '······'; $('state').textContent = '방송을 준비하는 중'; count(); log('방송하기 (1판)');
+  open('host'); $('role').textContent = '방송하는 기기 · 방송 번호'; $('code').textContent = '······'; $('state').textContent = '방송을 준비하는 중'; count(); log('방송하기 (2판)');
   ctx = new AudioContext({latencyHint: 'playback'}); ctx.resume(); out = ctx.createMediaStreamDestination();
   ctx.onstatechange = () => log('소리 장치: ' + ctx.state);
   decks = [new Audio(), new Audio()];
@@ -149,7 +149,7 @@ function dial() {
   if (!peer || peer.destroyed) {
     peer = new Peer(OPT);
     peer.on('open', dial);
-    peer.on('call', c => { if (call && call !== c) call.close(); call = c; c.answer(undefined, {sdpTransform: music});
+    peer.on('call', c => { if (call && call !== c) call.close(); call = c; trying = Date.now(); $('state').textContent = '방송국을 찾음 · 소리 길을 여는 중'; c.answer(undefined, {sdpTransform: music});
       const pc = c.peerConnection;
       pc.addEventListener('connectionstatechange', () => { log('방송국 연결: ' + pc.connectionState); if (call === c && /failed|closed/.test(pc.connectionState)) drop(); });
       c.on('stream', s => { if (call !== c || ear.srcObject === s) return; ear.srcObject = s; pc.getReceivers().forEach(r => { try { r.jitterBufferTarget = 800; } catch {} });
@@ -168,7 +168,7 @@ function wakeEar() { if (role !== 'join') return; if (peer && peer.disconnected 
 async function watch() {   // 1초마다: 소리가 실제로 오는지 본다
   pulse();
   if (role !== 'join') return;
-  if (!live && Date.now() - trying > 7000) dial();
+  if (!live && Date.now() - trying > (call ? 25000 : 8000)) { if (call) { log('기기 사이의 길을 찾지 못함, 다시 해 봄'); const c = call; call = null; c.close(); } dial(); }
   const c = call; if (!c || !c.peerConnection) return;
   let b = 0, con = 0, tot = 0, way = '', st; try { st = await c.peerConnection.getStats(); } catch { return; }
   st.forEach(r => {
@@ -192,7 +192,7 @@ let sum = 0; ear.addEventListener('timeupdate', () => { if (Date.now() - last > 
 ear.addEventListener('pause', () => { if (role === 'join') log('듣기가 멈춤'); });
 $('join').onclick = () => {
   code = $('num').value.replace(/\D/g, ''); if (code.length !== 6) { $('num').focus(); return; }
-  open('join'); $('role').textContent = '듣는 기기 · 방송 번호'; $('code').textContent = code; $('state').textContent = '방송국을 찾는 중'; log('듣기 (1판)');
+  open('join'); $('role').textContent = '듣는 기기 · 방송 번호'; $('code').textContent = code; $('state').textContent = '방송국을 찾는 중'; log('듣기 (2판)');
   if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({title: 'On air', artist: 'RADIODIO'});
   wake = wakeEar; dial();
 };
