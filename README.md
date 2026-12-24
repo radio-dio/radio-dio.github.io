@@ -7,3 +7,5 @@
 - 아이콘: icons/, manifest.webmanifest
 
 2026-12-22에 literarymorning.github.io/radio/에서 옮겨 왔다.
+
+방송을 기다리는 연주곡(signal/wait.mp3)의 기타 소리: nbrosowsky/tonejs-instruments의 나일론 기타 녹음, CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/), 음색과 세기를 고쳐 씀.
