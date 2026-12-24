@@ -38,8 +38,8 @@ pre{white-space:pre-wrap;text-align:left;font:500 12px/1.7 "IBM Plex Mono",monos
 </div>
 
 <h2>Countdown</h2>
+<button id="ten">5분 카운트다운 해 보기</button>
 <button id="one">1분 카운트다운 해 보기</button>
-<button id="ten">10분 카운트다운 해 보기</button>
 
 <h2>Notification</h2>
 <button id="allow">알림 허용하기</button>
@@ -53,7 +53,7 @@ pre{white-space:pre-wrap;text-align:left;font:500 12px/1.7 "IBM Plex Mono",monos
 <script>
 const $ = id => document.getElementById(id);
 const decks = [new Audio(), new Audio()], sil = new Audio();
-let a = decks[0];   // a: 지금 나오는 방송(둘을 번갈아 써서 다음 것을 겹쳐 튼다), sil: 기다리는 동안의 작은 소리
+let a = decks[0];   // a: 지금 나오는 방송(둘을 번갈아 써서 다음 것을 겹쳐 튼다), sil: 기다리는 동안의 연주곡
 const VOICES = 'https://raw.githubusercontent.com/radio-dio/radio-dio.github.io/audio/night/';
 const K = 'radiodio-test-push', L = 'radiodio-test-log';
 const hms = t => new Date(t).toLocaleTimeString('ko-KR', {hour12: false});
@@ -67,34 +67,10 @@ function log(s) {
 }
 $('log').textContent = lines.join('\n');
 
-/* 카운트다운: 작은 소리를 틀어 두고, 시각이 되면 그것이 아직 나오는 동안 방송을 겹쳐 튼다.
-   3판: 소리가 전혀 없는 음원은 크롬이 '소리 나는 페이지'로 치지 않아 뒤에서 5분쯤 뒤 페이지를 얼리는 것으로 짐작해, 아주 작은 소리를 넣음. 4판: 그 소리를 파도로(작가 요청).
-   첫 판(음원이 끝난 뒤 방송)은 작가 폰에서 화면이 꺼진 채 1초 만에 멈춘 적이 있다(2026-12-24, 네 번 가운데 두 번). */
-let byButton = false, tries = 0, airAt = 0, at = 0, phase = 'idle', list = [], pos = 0, ready = null, srcUrl = '';
-const RATE = 11025;
-function waves(ms) {   // 그 자리에서 만드는 파도 소리. 물결마다 크기와 간격이 다르고, 물러간 사이에도 완전히 조용해지지는 않는다
-  const n = Math.max(800, Math.round(ms * RATE / 1000)), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf), d = new Int16Array(buf, 44);
-  const s = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
-  s(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); s(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, RATE, true); v.setUint32(28, RATE * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); s(36, 'data'); v.setUint32(40, n * 2, true);
-  const STEP = 64, env = new Float32Array(Math.ceil(n / STEP) + 1), sec = STEP / RATE;
-  for (let t = -4; t < n / RATE; t += 7 + Math.random() * 5) {   // 밀려오기 3초쯤, 부서진 뒤 길게 물러남
-    const amp = .55 + Math.random() * .45, up = 2.4 + Math.random() * 1.4, down = 2 + Math.random() * 1.2;
-    for (let k = Math.max(0, Math.ceil(t / sec)); k < env.length; k++) {
-      const x = k * sec - t; if (x > up + down * 5) break;
-      env[k] += amp * (x < up ? (x / up) ** 2.4 : Math.exp(-(x - up) / down));
-    }
-  }
-  let lo = 0, hi = 0, e = env[0];
-  for (let k = 0; k < n; k++) {
-    e += (Math.min(1.1, env[k / STEP | 0]) - e) * .004;
-    const w = Math.random() * 2 - 1;
-    lo += (w - lo) * .06;                    // 먼 바다의 낮은 울림
-    hi += (w - hi) * (.12 + .38 * e);        // 물결이 부서질수록 밝아지는 물거품
-    d[k] = lo * 190 + hi * (18 + 185 * e);
-  }
-  return URL.createObjectURL(new Blob([buf], {type: 'audio/wav'}));
-}
+/* 카운트다운: 연주곡을 틀어 두고, 시각이 되면 그 여운이 아직 나오는 동안 방송을 겹쳐 튼다.
+   끝난 뒤에 이으면 화면이 꺼진 폰에서 끊기고, 무음을 틀면 크롬이 몇 분 뒤 페이지를 얼린다(2026-12-24 작가 폰 기록에서 짐작). */
+let byButton = false, tries = 0, airAt = 0, at = 0, phase = 'idle', list = [], pos = 0, ready = null;
+const WAIT = '../signal/wait.mp3', WAIT_SEC = 300;   // 기다리는 연주곡. 300초 자리가 방송 시작이고 그 뒤 6초는 여운(tools/make_wait.py)
 async function prepare() {
   const items = [['Sign-on', '../signal/night-open.mp3']];
   try {
@@ -115,8 +91,11 @@ async function prepare() {
 }
 async function arm(t) {
   at = t; phase = 'wait'; ready = prepare();
-  if (srcUrl) URL.revokeObjectURL(srcUrl);
-  decks.forEach(x => x.pause()); sil.volume = 1; sil.src = srcUrl = waves(at - Date.now() + 60000);
+  decks.forEach(x => x.pause()); sil.volume = 1; sil.src = WAIT;
+  // 늦게 열면 남은 시간만큼의 자리부터 들려주어, 곡의 끝과 방송의 시작이 언제나 맞게 한다. 5분보다 많이 남았으면 처음부터 되풀이
+  const left = () => (at - Date.now()) / 1000;
+  sil.loop = left() > WAIT_SEC + 2;
+  sil.onloadedmetadata = () => { if (phase === 'wait') sil.currentTime = Math.max(0, WAIT_SEC - left()); };
   $('stop').hidden = false; $('state').textContent = hms(at) + '에 Night 방송을 시작해요';
   try { await sil.play(); $('wait').hidden = true; log('기다리기 시작, 예정 ' + hms(at)); }
   catch (e) {
@@ -150,7 +129,7 @@ decks.forEach(x => {
   x.addEventListener('timeupdate', () => {
     if (phase !== 'air' || x !== a) return;
     if (pos < list.length - 1 && x.duration - x.currentTime < 1.8) { next(); return; }
-    fadeWaves();
+    fadeWait();
   });
   x.addEventListener('ended', () => { if (phase === 'air' && x === a) next(); });
   x.addEventListener('error', () => { if (phase === 'air' && x === a) { log('못 엶: ' + list[pos][0]); next(); } });
@@ -175,9 +154,9 @@ function paused(x) {
 }
 sil.addEventListener('pause', () => { if (phase === 'wait' && !byButton) log('기다리던 소리가 저절로 멈춤'); });
 sil.addEventListener('timeupdate', () => { pulse(); if (phase === 'wait' && Date.now() >= at) onair('소리'); });
-function fadeWaves() {
+function fadeWait() {
   if (sil.paused) return;
-  const t = (Date.now() - airAt) / 6000;   // 방송 밑에서 파도가 잦아든다
+  const t = (Date.now() - airAt) / 6000;   // 방송 밑에서 연주곡이 잦아든다
   if (t >= 1) sil.pause(); else sil.volume = 1 - t;
 }
 a.addEventListener('error', () => { if (phase === 'air') { log('못 엶: ' + list[pos][0]); if (++pos < list.length) playItem(); else stop('시험 방송이 끝났어요'); } });
@@ -201,8 +180,8 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && phase === 'wait' && sil.paused) sil.play().then(() => log('기다리던 소리를 다시 틂'), () => { $('wait').hidden = false; });
 });
 
-$('one').onclick = () => { log('1분 시험 (5판)'); arm(Date.now() + 60000); };
-$('ten').onclick = () => { log('10분 시험 (5판)'); arm(Date.now() + 600000); };
+$('one').onclick = () => { log('1분 시험 (6판)'); arm(Date.now() + 60000); };
+$('ten').onclick = () => { log('5분 시험 (6판)'); arm(Date.now() + 300000); };
 $('stop').onclick = () => stop('멈췄어요');
 $('wait').onclick = () => { if (phase === 'air') playItem('직접 누름'); else arm(at); };
 $('copyLog').onclick = async () => { await navigator.clipboard.writeText(lines.join('\n')); $('copyLog').textContent = '복사했어요'; setTimeout(() => $('copyLog').textContent = '기록 복사하기', 2000); };
@@ -241,7 +220,7 @@ const q = Number(new URLSearchParams(location.search).get('at'));
 if (q) {
   const d = q - Date.now();
   history.replaceState(null, '', './');
-  log('알림으로 열림 (5판)');
+  log('알림으로 열림 (6판)');
   if (d > 3600000 || d < -1800000) $('state').textContent = '지난 예고예요';
   else arm(Math.max(q, Date.now() + 1000));
 }

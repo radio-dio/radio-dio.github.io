@@ -3,7 +3,7 @@
 import webpush from 'web-push';
 let k;
 try { k = JSON.parse(process.env.PUSH_TEST); } catch { console.log('PUSH_TEST가 없거나 글이 잘렸음'); process.exit(1); }
-const min = Math.min(30, Math.max(1, Number(process.env.MINUTES) || 10));
+const min = Math.min(30, Math.max(1, Number(process.env.MINUTES) || 5));
 const at = Date.now() + min * 60000;
 try {
   const r = await webpush.sendNotification(k.sub, JSON.stringify({at}), {

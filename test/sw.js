@@ -4,7 +4,7 @@ self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('push', e => {
   let d = {};
   try { d = e.data.json(); } catch {}
-  const at = Number(d.at) || Date.now() + 600000;
+  const at = Number(d.at) || Date.now() + 300000;
   const clock = new Intl.DateTimeFormat('ko-KR', {timeZone: 'Asia/Seoul', hour: 'numeric', minute: '2-digit'}).format(at);
   const min = Math.round((at - Date.now()) / 60000);
   e.waitUntil(self.registration.showNotification('RADIODIO · Night', {
