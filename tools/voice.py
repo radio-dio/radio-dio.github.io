@@ -174,7 +174,8 @@ def main():
                 continue
             if (today - datetime.date.fromisoformat(date)).days < FRESH:
                 jobs.append((date, ch, ep))
-    jobs.sort(key=lambda j: (j[0], j[1] == 'night'), reverse=True)     # 최근 회부터, 같은 날이면 Night 먼저
+    # 최근에 쓴 회부터, Night 먼저. Drive는 하루 앞서 쓰므로(내일 날짜) 하루를 빼고 견준다
+    jobs.sort(key=lambda j: (datetime.date.fromisoformat(j[0]) - datetime.timedelta(days=j[1] == 'drive'), j[1] == 'night'), reverse=True)
     for date, ch, ep in jobs:
         os.makedirs(f'{OUT}/{ch}', exist_ok=True)
         mf = f'{OUT}/{ch}/{date}.json'
