@@ -1,0 +1,32 @@
+# 방송 예고 알림: Drive 매일 9시, Night 매일 21시, Space 토요일 12시(한국 시간). 고치는 곳은 tools/notify.mjs의 SLOTS.
+# 예약 실행이 늦어도 제시간에 보내려고 매시간 깨우고, 먼저 온 실행이 정각까지 기다린다. 목소리를 만든 뒤에도 한 번 깨운다.
+name: RADIODIO 방송 예고
+
+on:
+  schedule:
+    - cron: '7 * * * *'
+  workflow_run:
+    workflows: [RADIODIO 목소리]
+    types: [completed]
+  push:
+    branches: [main]
+    paths: ['tools/notify.mjs', '.github/workflows/notify.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm install --no-save --ignore-scripts web-push@3.6.7
+      - env:
+          PUSH_TEST: ${{ secrets.PUSH_TEST }}
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/notify.mjs
