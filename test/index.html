@@ -67,16 +67,31 @@ function log(s) {
 $('log').textContent = lines.join('\n');
 
 /* 카운트다운: 작은 소리를 틀어 두고, 시각이 되면 그것이 아직 나오는 동안 방송을 겹쳐 튼다.
-   3판: 소리가 전혀 없는 음원은 크롬이 '소리 나는 페이지'로 치지 않아 뒤에서 5분쯤 뒤 페이지를 얼리는 것으로 짐작해, 아주 작은 소리를 넣음.
+   3판: 소리가 전혀 없는 음원은 크롬이 '소리 나는 페이지'로 치지 않아 뒤에서 5분쯤 뒤 페이지를 얼리는 것으로 짐작해, 아주 작은 소리를 넣음. 4판: 그 소리를 파도로(작가 요청).
    첫 판(음원이 끝난 뒤 방송)은 작가 폰에서 화면이 꺼진 채 1초 만에 멈춘 적이 있다(2026-12-24, 네 번 가운데 두 번). */
 let retried = false, airAt = 0, at = 0, phase = 'idle', list = [], pos = 0, ready = null, srcUrl = '';
-function hush(ms) {   // 아주 작은 빗소리 같은 잡음(약 -48dB). 16비트 8kHz 모노
-  const n = Math.max(800, Math.round(ms * 8)), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf), d = new Int16Array(buf, 44);
+const RATE = 11025;
+function waves(ms) {   // 그 자리에서 만드는 파도 소리. 물결마다 크기와 간격이 다르고, 물러간 사이에도 완전히 조용해지지는 않는다
+  const n = Math.max(800, Math.round(ms * RATE / 1000)), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf), d = new Int16Array(buf, 44);
   const s = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
   s(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); s(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); s(36, 'data'); v.setUint32(40, n * 2, true);
-  let y = 0;
-  for (let k = 0; k < n; k++) { y = y * .8 + (Math.random() * 2 - 1) * 135; d[k] = y; }
+  v.setUint32(24, RATE, true); v.setUint32(28, RATE * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); s(36, 'data'); v.setUint32(40, n * 2, true);
+  const STEP = 64, env = new Float32Array(Math.ceil(n / STEP) + 1), sec = STEP / RATE;
+  for (let t = -4; t < n / RATE; t += 7 + Math.random() * 5) {   // 밀려오기 3초쯤, 부서진 뒤 길게 물러남
+    const amp = .55 + Math.random() * .45, up = 2.4 + Math.random() * 1.4, down = 2 + Math.random() * 1.2;
+    for (let k = Math.max(0, Math.ceil(t / sec)); k < env.length; k++) {
+      const x = k * sec - t; if (x > up + down * 5) break;
+      env[k] += amp * (x < up ? (x / up) ** 2.4 : Math.exp(-(x - up) / down));
+    }
+  }
+  let lo = 0, hi = 0, e = env[0];
+  for (let k = 0; k < n; k++) {
+    e += (Math.min(1.1, env[k / STEP | 0]) - e) * .004;
+    const w = Math.random() * 2 - 1;
+    lo += (w - lo) * .06;                    // 먼 바다의 낮은 울림
+    hi += (w - hi) * (.12 + .38 * e);        // 물결이 부서질수록 밝아지는 물거품
+    d[k] = lo * 190 + hi * (18 + 185 * e);
+  }
   return URL.createObjectURL(new Blob([buf], {type: 'audio/wav'}));
 }
 async function prepare() {
@@ -96,7 +111,7 @@ async function prepare() {
 async function arm(t) {
   at = t; phase = 'wait'; ready = prepare();
   if (srcUrl) URL.revokeObjectURL(srcUrl);
-  a.pause(); sil.src = srcUrl = hush(at - Date.now() + 60000);
+  a.pause(); sil.volume = 1; sil.src = srcUrl = waves(at - Date.now() + 60000);
   $('stop').hidden = false; $('state').textContent = hms(at) + '에 Night 방송을 시작해요';
   try { await sil.play(); $('wait').hidden = true; log('기다리기 시작, 예정 ' + hms(at)); }
   catch (e) {
@@ -136,7 +151,10 @@ a.addEventListener('pause', () => {
 });
 sil.addEventListener('pause', () => { if (phase === 'wait') log('기다리던 소리가 바깥에서 멈춤'); });
 sil.addEventListener('timeupdate', () => { pulse(); if (phase === 'wait' && Date.now() >= at) onair('소리'); });
-a.addEventListener('timeupdate', () => { if (phase === 'air' && !sil.paused && Date.now() - airAt > 5000) sil.pause(); });
+a.addEventListener('timeupdate', () => { if (phase !== 'air' || sil.paused) return;
+  const t = (Date.now() - airAt) / 6000;   // 방송 밑에서 파도가 잦아든다
+  if (t >= 1) sil.pause(); else sil.volume = 1 - t;
+});
 a.addEventListener('error', () => { if (phase === 'air') { log('못 엶: ' + list[pos][0]); if (++pos < list.length) playItem(); else stop('시험 방송이 끝났어요'); } });
 let beat = Date.now();   // 페이지가 얼었다 깨면 얼마나 멎어 있었는지 남긴다
 function pulse() {
@@ -158,8 +176,8 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && phase === 'wait' && sil.paused) sil.play().then(() => log('기다리던 소리를 다시 틂'), () => { $('wait').hidden = false; });
 });
 
-$('one').onclick = () => { log('1분 시험 (3판)'); arm(Date.now() + 60000); };
-$('ten').onclick = () => { log('10분 시험 (3판)'); arm(Date.now() + 600000); };
+$('one').onclick = () => { log('1분 시험 (4판)'); arm(Date.now() + 60000); };
+$('ten').onclick = () => { log('10분 시험 (4판)'); arm(Date.now() + 600000); };
 $('stop').onclick = () => stop('멈췄어요');
 $('wait').onclick = () => { if (phase === 'air') playItem('직접 누름'); else arm(at); };
 $('copyLog').onclick = async () => { await navigator.clipboard.writeText(lines.join('\n')); $('copyLog').textContent = '복사했어요'; setTimeout(() => $('copyLog').textContent = '기록 복사하기', 2000); };
@@ -198,7 +216,7 @@ const q = Number(new URLSearchParams(location.search).get('at'));
 if (q) {
   const d = q - Date.now();
   history.replaceState(null, '', './');
-  log('알림으로 열림 (3판)');
+  log('알림으로 열림 (4판)');
   if (d > 3600000 || d < -1800000) $('state').textContent = '지난 예고예요';
   else arm(Math.max(q, Date.now() + 1000));
 }
