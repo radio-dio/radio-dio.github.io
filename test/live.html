@@ -26,6 +26,7 @@ button.main{background:#f0a3a0;border-color:#f0a3a0;color:#1a1420}
 #note{color:#f0a3a0;min-height:1.6em}
 pre{white-space:pre-wrap;text-align:left;font:500 12px/1.7 "IBM Plex Mono",monospace;color:#b9c1dc;margin:0}
 input{width:100%;min-height:54px;border:1px solid #4a5a8c;border-radius:16px;background:#0b1020;color:inherit;font:500 24px "IBM Plex Mono",monospace;text-align:center;letter-spacing:.2em}
+textarea{width:100%;border:1px solid #4a5a8c;border-radius:16px;background:#0b1020;color:inherit;font:500 16px/1.5 "IBM Plex Mono",monospace;padding:12px;word-break:break-all}
 #code{font:500 44px/1.2 "IBM Plex Mono",monospace;letter-spacing:.12em;margin:4px 0}
 </style>
 </head>
@@ -37,6 +38,10 @@ input{width:100%;min-height:54px;border:1px solid #4a5a8c;border-radius:16px;bac
   <h2>Listen</h2>
   <input id="num" inputmode="numeric" maxlength="6" placeholder="000000" aria-label="방송 번호 여섯 자리">
   <button id="join">듣기</button>
+  <h2>Relay</h2>
+  <textarea id="relay" rows="3" autocomplete="off" spellcheck="false" placeholder="metered.ca 예시 코드" aria-label="metered.ca 예시 코드"></textarea>
+  <button id="relaySave">저장하고 점검하기</button>
+  <p id="relayNote" role="status"></p>
 </section>
 <div id="box" hidden>
   <p id="role"></p>
@@ -58,15 +63,34 @@ const $ = id => document.getElementById(id);
 const VOICES = 'https://raw.githubusercontent.com/radio-dio/radio-dio.github.io/audio/night/';
 const PRE = 'radiodio-test-', L = 'radiodio-live-log';
 const OPT = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? {host: 'localhost', port: 9000, path: '/', secure: false} : {};
-/* 두 기기 사이의 길이 막히면 돌아가는 중계 서버. Open Relay(metered.ca)가 공개한 고정 비밀값으로 6시간짜리 이름표를 만든다. 시험용이고, 실제 앱에는 우리 계정의 것을 쓴다.
-   소리는 기기에서 암호화되어 나가므로 중계 서버는 내용을 듣지 못한다. */
+/* 두 기기 사이의 길이 막히면 돌아가는 중계 서버(metered.ca Open Relay, 작가 계정). 한쪽만 중계 자리를 얻으면 되므로 열쇠는 방송하는 폰에만 둔다.
+   열쇠는 저장소에 넣지 않고 그 폰의 localStorage에만 남긴다. 소리는 기기에서 암호화되어 나가므로 중계 서버는 내용을 듣지 못한다. */
+const RK = 'radiodio-relay';
+const STUN = {urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478']};
+const relayUrl = () => { try { return localStorage.getItem(RK) || ''; } catch { return ''; } };
+async function relays() {
+  const u = relayUrl(); if (!u) return [];
+  if (u[0] === '[') return JSON.parse(u);   // 이름과 비밀번호를 바로 넣은 경우
+  const q = await fetch(u); if (!q.ok) throw new Error(q.status);
+  const j = await q.json(); if (!Array.isArray(j)) throw new Error('답의 모양이 다름');
+  return j.filter(x => /^turns?:/.test([].concat(x.urls)[0]));
+}
 async function ice() {
-  const name = String(Math.floor(Date.now() / 1000) + 21600), t = new TextEncoder();
-  const k = await crypto.subtle.importKey('raw', t.encode('openrelayprojectsecret'), {name: 'HMAC', hash: 'SHA-1'}, false, ['sign']);
-  const credential = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign('HMAC', k, t.encode(name))))), h = 'staticauth.openrelay.metered.ca';
-  OPT.config = {iceServers: [{urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478']},
-    {urls: ['turn:' + h + ':80', 'turn:' + h + ':443?transport=tcp', 'turns:' + h + ':443?transport=tcp'], username: name, credential}]};
-  if (new URLSearchParams(location.search).has('relay')) OPT.config.iceTransportPolicy = 'relay';   // 중계 서버만 써서 시험할 때
+  let turn = [];
+  if (role === 'host') {
+    try { turn = await relays(); log(turn.length ? '중계 서버를 받음 (' + turn.length + ')' : '중계 열쇠가 없음'); } catch (e) { log('중계 서버를 못 받음 (' + e.message + ')'); }
+  }
+  OPT.config = {iceServers: [STUN, ...turn]};
+  if (turn.length && new URLSearchParams(location.search).has('relay')) OPT.config.iceTransportPolicy = 'relay';   // 중계 서버만 써서 시험할 때
+}
+// 폰 한 대로 중계 자리를 얻을 수 있는지만 본다
+async function tryRelay() {
+  const turn = await relays(); if (!turn.length) return false;
+  const pc = new RTCPeerConnection({iceServers: turn, iceTransportPolicy: 'relay'});
+  try {
+    const ok = new Promise(f => { pc.onicecandidate = e => { if (e.candidate && e.candidate.type === 'relay') f(true); }; setTimeout(() => f(false), 12000); });
+    pc.createDataChannel('x'); await pc.setLocalDescription(await pc.createOffer()); return await ok;
+  } finally { pc.close(); }
 }
 // 이 기기가 찾은 길의 종류를 남긴다
 function ways(pc) {
@@ -136,7 +160,7 @@ function goHost(code) {
 }
 const newCode = () => String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000);
 $('host').onclick = async () => {
-  open('host'); $('role').textContent = '방송하는 기기 · 방송 번호'; $('code').textContent = '······'; $('state').textContent = '방송을 준비하는 중'; count(); log('방송하기 (3판)');
+  open('host'); $('role').textContent = '방송하는 기기 · 방송 번호'; $('code').textContent = '······'; $('state').textContent = '방송을 준비하는 중'; count(); log('방송하기 (4판)');
   ctx = new AudioContext({latencyHint: 'playback'}); ctx.resume(); out = ctx.createMediaStreamDestination();
   ctx.onstatechange = () => log('소리 장치: ' + ctx.state);
   decks = [new Audio(), new Audio()];
@@ -211,11 +235,26 @@ let sum = 0; ear.addEventListener('timeupdate', () => { if (Date.now() - last > 
 ear.addEventListener('pause', () => { if (role === 'join') log('듣기가 멈춤'); });
 $('join').onclick = () => {
   code = $('num').value.replace(/\D/g, ''); if (code.length !== 6) { $('num').focus(); return; }
-  open('join'); $('role').textContent = '듣는 기기 · 방송 번호'; $('code').textContent = code; $('state').textContent = '방송국을 찾는 중'; log('듣기 (3판)');
+  open('join'); $('role').textContent = '듣는 기기 · 방송 번호'; $('code').textContent = code; $('state').textContent = '방송국을 찾는 중'; log('듣기 (4판)');
   if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({title: 'On air', artist: 'RADIODIO'});
   wake = wakeEar; ice().then(dial);
 };
 $('stop').onclick = () => { log('그만함' + (since ? ' · 끊긴 시간 모두 ' + Math.round(lost / 1000) + '초' : '')); role = ''; if (decks) decks.forEach(x => x.pause()); ear.pause(); if (peer) peer.destroy(); setTimeout(() => location.replace(location.pathname), 300); };
+if (relayUrl()) $('relayNote').textContent = '저장된 중계 서버가 있어요. 바꿀 때만 새로 붙여 넣으세요.';
+$('relaySave').onclick = async () => {
+  const t = $('relay').value, note = s => { $('relayNote').textContent = s; };
+  const m = t.match(/https:\/\/[\w-]+\.metered\.(?:live|ca)\/api\/v1\/turn\/credentials\?apiKey=[\w-]+/);   // 예시 코드째 붙여 넣어도 주소만 뽑는다
+  // 대시보드의 ICE 서버 예시(urls·username·credential)를 통째로 붙여 넣어도 된다
+  const at = k => (t.match(new RegExp('["\']?' + k + '["\']?\\s*:\\s*["\']([^"\']+)["\']')) || [])[1], urls = [...new Set(t.match(/turns?:[\w.-]+(?::\d+)?(?:\?transport=\w+)?/g) || [])];
+  const val = m ? m[0] : urls.length && at('username') && at('credential') ? JSON.stringify([{urls, username: at('username'), credential: at('credential')}]) : '';
+  if (t.trim() && !val) { note('중계 서버 정보를 찾지 못했어요. 대시보드의 예시 코드를 통째로 복사해 붙여 주세요.'); return; }
+  if (!val && !relayUrl()) { note('예시 코드를 먼저 붙여 넣어 주세요.'); return; }
+  if (val) { try { localStorage.setItem(RK, val); } catch { note('이 기기에 저장하지 못했어요.'); return; } $('relay').value = ''; }
+  $('relaySave').disabled = true; note('점검하는 중');
+  try { const ok = await tryRelay(); note(ok ? '중계 서버가 열렸어요. 이제 방송하기를 누르세요.' : '중계 서버에 닿지 못했어요.'); log('중계 점검: ' + (ok ? 'O' : 'X')); }
+  catch (e) { note('중계 서버 정보를 받지 못했어요 (' + e.message + '). 붙여 넣은 것을 다시 확인해 주세요.'); log('중계 점검: 못 받음 (' + e.message + ')'); }
+  $('relaySave').disabled = false;
+};
 { const q = new URLSearchParams(location.search).get('on'); if (/^\d{6}$/.test(q || '')) $('num').value = q; }
 </script>
 </body>
