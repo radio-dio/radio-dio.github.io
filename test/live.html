@@ -58,6 +58,25 @@ const $ = id => document.getElementById(id);
 const VOICES = 'https://raw.githubusercontent.com/radio-dio/radio-dio.github.io/audio/night/';
 const PRE = 'radiodio-test-', L = 'radiodio-live-log';
 const OPT = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? {host: 'localhost', port: 9000, path: '/', secure: false} : {};
+/* 두 기기 사이의 길이 막히면 돌아가는 중계 서버. Open Relay(metered.ca)가 공개한 고정 비밀값으로 6시간짜리 이름표를 만든다. 시험용이고, 실제 앱에는 우리 계정의 것을 쓴다.
+   소리는 기기에서 암호화되어 나가므로 중계 서버는 내용을 듣지 못한다. */
+async function ice() {
+  const name = String(Math.floor(Date.now() / 1000) + 21600), t = new TextEncoder();
+  const k = await crypto.subtle.importKey('raw', t.encode('openrelayprojectsecret'), {name: 'HMAC', hash: 'SHA-1'}, false, ['sign']);
+  const credential = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign('HMAC', k, t.encode(name))))), h = 'staticauth.openrelay.metered.ca';
+  OPT.config = {iceServers: [{urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478']},
+    {urls: ['turn:' + h + ':80', 'turn:' + h + ':443?transport=tcp', 'turns:' + h + ':443?transport=tcp'], username: name, credential}]};
+  if (new URLSearchParams(location.search).has('relay')) OPT.config.iceTransportPolicy = 'relay';   // 중계 서버만 써서 시험할 때
+}
+// 이 기기가 찾은 길의 종류를 남긴다
+function ways(pc) {
+  const got = new Set(), bad = new Set(), t0 = Date.now(); let said = false;
+  const say = () => { if (said) return; said = true; log('이 기기의 길: 와이파이 ' + (got.has('host') ? 'O' : 'X') + ' · 바깥 ' + (got.has('srflx') ? 'O' : 'X') + ' · 중계 ' + (got.has('relay') ? 'O' : 'X' + (bad.size ? ' (' + [...bad].join(', ') + ')' : ''))); };
+  pc.addEventListener('icecandidate', e => { if (e.candidate && e.candidate.candidate) got.add(e.candidate.type); });
+  pc.addEventListener('icecandidateerror', e => { if (/^turn/.test(e.url || '')) bad.add(e.errorCode); });
+  pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') say(); });
+  setTimeout(say, 9000);
+}
 const hms = t => new Date(t).toLocaleTimeString('ko-KR', {hour12: false});
 let role = '', lines = []; try { lines = JSON.parse(localStorage.getItem(L)) || []; } catch {}
 function log(s) {
@@ -100,7 +119,7 @@ async function play(i) {
 function send(id) {
   const old = calls.get(id); if (old) old.close();
   const c = peer.call(id, out.stream, {sdpTransform: music}); calls.set(id, c); count();
-  const pc = c.peerConnection, gone = () => { if (calls.get(id) === c) { calls.delete(id); count(); log('듣는 기기가 나감'); } };
+  const pc = c.peerConnection; ways(pc); const gone = () => { if (calls.get(id) === c) { calls.delete(id); count(); log('듣는 기기가 나감'); } };
   pc.addEventListener('connectionstatechange', () => { log('듣는 기기 연결: ' + pc.connectionState); if (pc.connectionState === 'connected') pc.getSenders().forEach(s => { try { const p = s.getParameters(); p.encodings[0].maxBitrate = 160000; s.setParameters(p).catch(() => {}); } catch {} }); if (/failed|closed/.test(pc.connectionState)) gone(); });
   c.on('close', gone); c.on('error', gone);
 }
@@ -117,7 +136,7 @@ function goHost(code) {
 }
 const newCode = () => String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000);
 $('host').onclick = async () => {
-  open('host'); $('role').textContent = '방송하는 기기 · 방송 번호'; $('code').textContent = '······'; $('state').textContent = '방송을 준비하는 중'; count(); log('방송하기 (2판)');
+  open('host'); $('role').textContent = '방송하는 기기 · 방송 번호'; $('code').textContent = '······'; $('state').textContent = '방송을 준비하는 중'; count(); log('방송하기 (3판)');
   ctx = new AudioContext({latencyHint: 'playback'}); ctx.resume(); out = ctx.createMediaStreamDestination();
   ctx.onstatechange = () => log('소리 장치: ' + ctx.state);
   decks = [new Audio(), new Audio()];
@@ -132,7 +151,7 @@ $('host').onclick = async () => {
     navigator.mediaSession.setActionHandler('pause', () => { byButton = true; log('멈춤 단추가 눌림'); a && a.pause(); });
     navigator.mediaSession.setActionHandler('play', () => { log('재생 단추가 눌림'); ctx.resume(); a && a.play(); });
   }
-  goHost(newCode());
+  await ice(); goHost(newCode());
   list = await items(); if (role && list.length) play(0);
 };
 $('share').onclick = async () => {
@@ -150,7 +169,7 @@ function dial() {
     peer = new Peer(OPT);
     peer.on('open', dial);
     peer.on('call', c => { if (call && call !== c) call.close(); call = c; trying = Date.now(); $('state').textContent = '방송국을 찾음 · 소리 길을 여는 중'; c.answer(undefined, {sdpTransform: music});
-      const pc = c.peerConnection;
+      const pc = c.peerConnection; ways(pc);
       pc.addEventListener('connectionstatechange', () => { log('방송국 연결: ' + pc.connectionState); if (call === c && /failed|closed/.test(pc.connectionState)) drop(); });
       c.on('stream', s => { if (call !== c || ear.srcObject === s) return; ear.srcObject = s; pc.getReceivers().forEach(r => { try { r.jitterBufferTarget = 800; } catch {} });
         ear.play().then(() => {}, e => { if (e.name !== 'AbortError') log('저절로 못 틂 (' + e.name + ')'); }); });
@@ -192,9 +211,9 @@ let sum = 0; ear.addEventListener('timeupdate', () => { if (Date.now() - last > 
 ear.addEventListener('pause', () => { if (role === 'join') log('듣기가 멈춤'); });
 $('join').onclick = () => {
   code = $('num').value.replace(/\D/g, ''); if (code.length !== 6) { $('num').focus(); return; }
-  open('join'); $('role').textContent = '듣는 기기 · 방송 번호'; $('code').textContent = code; $('state').textContent = '방송국을 찾는 중'; log('듣기 (2판)');
+  open('join'); $('role').textContent = '듣는 기기 · 방송 번호'; $('code').textContent = code; $('state').textContent = '방송국을 찾는 중'; log('듣기 (3판)');
   if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({title: 'On air', artist: 'RADIODIO'});
-  wake = wakeEar; dial();
+  wake = wakeEar; ice().then(dial);
 };
 $('stop').onclick = () => { log('그만함' + (since ? ' · 끊긴 시간 모두 ' + Math.round(lost / 1000) + '초' : '')); role = ''; if (decks) decks.forEach(x => x.pause()); ear.pause(); if (peer) peer.destroy(); setTimeout(() => location.replace(location.pathname), 300); };
 { const q = new URLSearchParams(location.search).get('on'); if (/^\d{6}$/.test(q || '')) $('num').value = q; }
