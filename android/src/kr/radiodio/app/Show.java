@@ -25,6 +25,7 @@ final class Show {
     }
 
     String ch, date, corner = "", title = "";
+    final List<String> moods = new ArrayList<String>();
     final List<Talk> talks = new ArrayList<Talk>();
 
     boolean hasHi() { return talks.size() > 1 && talks.get(0).key.equals("hi"); }
@@ -53,6 +54,8 @@ final class Show {
         JSONObject e = new JSONObject(episode);
         Show s = new Show();
         s.ch = ch; s.date = e.getString("date"); s.corner = e.optString("corner"); s.title = e.optString("title");
+        JSONArray w = e.optJSONArray("moods");
+        for (int i = 0; w != null && i < w.length(); i++) if (Mood.KEYS.contains(w.optString(i))) s.moods.add(w.optString(i));
         JSONArray a = e.getJSONArray("talks");
         for (int i = 0; i < a.length(); i++) {
             JSONObject o = a.getJSONObject(i);

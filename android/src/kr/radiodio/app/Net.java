@@ -35,6 +35,23 @@ final class Net {
         } finally { c.disconnect(); }
     }
 
+    static final class Status extends IOException {
+        final int code; final boolean badKey;
+        Status(int c, boolean b) { super("HTTP " + c); code = c; badKey = b; }
+    }
+
+    static String gemini(String model, String key, String body) throws IOException {
+        HttpURLConnection c = open("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent");
+        try {
+            c.setReadTimeout(90000); c.setRequestMethod("POST"); c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("x-goog-api-key", key);
+            c.getOutputStream().write(body.getBytes("UTF-8"));
+            int s = c.getResponseCode();
+            if (s != 200) { InputStream e = c.getErrorStream(); String t = e == null ? "" : new String(read(e), "UTF-8"); throw new Status(s, t.contains("API_KEY_INVALID") || t.contains("API key not valid")); }
+            return new String(read(c.getInputStream()), "UTF-8");
+        } finally { c.disconnect(); }
+    }
+
     /** 목소리 파일을 폰에 받아 둔다. 이미 있으면 그대로 */
     static synchronized File voice(Context c, String u) throws IOException {
         File dir = new File(c.getCacheDir(), "voice");

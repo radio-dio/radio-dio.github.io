@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** 방송 순서 짜기와 선곡. 웹 라디오와 같은 규칙(분위기 꼬리표만 아직 없음) */
+/** 방송 순서 짜기와 선곡. 웹 라디오와 같은 규칙 */
 final class Plan {
     static final int TALK = 0, SONG = 1, SIG = 2;
     static final int SLOW = 0, MID = 1, FAST = 2;
@@ -44,7 +44,7 @@ final class Plan {
     private static final class Row { Song s; double f, base; long ago; boolean rested; int turn; }
 
     /** 두 주 안에 튼 곡은 쉬고, 가수마다 한 곡씩 내세워 가수끼리 견준다 */
-    static List<Song> rank(List<Song> all, int feel, final Map<String, Long> played, String seed, boolean night, Set<String> avoid, long now) {
+    static List<Song> rank(List<Song> all, int feel, final Map<String, Long> played, String seed, boolean night, List<String> want, Set<String> avoid, long now) {
         int center = feel == SLOW ? 68 : feel == MID ? 95 : 122;
         Map<String, Long> heard = new HashMap<String, Long>();
         for (Song s : all) {
@@ -57,7 +57,8 @@ final class Plan {
             Row r = new Row();
             Long at = played.get(s.path);
             r.s = s; r.ago = at == null ? now : now - at; r.rested = r.ago > 14 * DAY;
-            r.base = -Math.abs(s.bpm - center) / 60.0 - (s.density > 6.5 ? 0.8 : 0) + 1.2 * dice(seed + s.path);
+            r.base = -Math.abs(s.bpm - center) / 60.0 - (s.density > 6.5 ? 0.8 : 0) + 1.2 * dice(seed + s.path)
+                + 2 * Mood.fit(s.mood, want) - (night && s.mood != null && s.mood.contains("intense") ? 2 : 0);
             String w = Names.who(s);
             if (!by.containsKey(w)) by.put(w, new ArrayList<Row>());
             by.get(w).add(r);
@@ -98,7 +99,7 @@ final class Plan {
         int per = minutes >= 75 ? 2 : 1, n = talks.size(), h = n > 1 && talks.get(0).key.equals("hi") ? 1 : 0;
         int gaps = n == 0 ? 6 : h + (n - 1 - h) * per, main = night ? gaps : gaps + TAIL, slow = night ? TAIL : 0;
         String seed = show.date + "|" + show.ch + "|";
-        List<Song> a = rank(all, tempo, played, seed, night, null, now), m = new ArrayList<Song>(), s = new ArrayList<Song>();
+        List<Song> a = rank(all, tempo, played, seed, night, Mood.want(show), null, now), m = new ArrayList<Song>(), s = new ArrayList<Song>();
         if (night && tempo == SLOW) {
             List<Song> pick = new ArrayList<Song>(a.subList(0, Math.min(a.size(), main + slow)));
             Collections.sort(pick, FASTER);
@@ -109,7 +110,7 @@ final class Plan {
             if (night) {
                 Set<String> used = new HashSet<String>();
                 for (Song x : m) used.add(Names.who(x));
-                List<Song> b = rank(all, SLOW, played, seed, true, used, now);
+                List<Song> b = rank(all, SLOW, played, seed, true, Mood.want(show), used, now);
                 s.addAll(b.subList(0, Math.min(b.size(), slow)));
                 Collections.sort(m, FASTER); Collections.sort(s, FASTER);
             }

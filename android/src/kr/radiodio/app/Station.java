@@ -29,12 +29,12 @@ final class Station {
 
     static synchronized Ready peek(String ch) { return ready.get(ch); }
 
-    /** 인터넷을 쓴다(뒤에서 부를 것). want: 이 날짜의 회(없으면 null) */
-    static Ready load(Context c, String ch, String want) throws Exception {
+    /** 인터넷을 쓴다(뒤에서 부를 것) */
+    static Ready load(Context c, String ch) throws Exception {
         long now = System.currentTimeMillis();
         String index = Net.text(Show.indexUrl(ch));
         if (index == null) throw new Exception("목록 없음");
-        String date = Show.pick(index, ch, day(now - 5 * 3600000L), want);
+        String date = Show.pick(index, ch, day(now - 5 * 3600000L), null);
         Ready r = peek(ch);
         if (r == null || !r.show.date.equals(date) || r.show.voiced() < r.show.talks.size() || now - r.at > 30 * 60000L) {
             String ep = Net.text(Show.showUrl(ch, date));

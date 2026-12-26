@@ -22,12 +22,14 @@ import java.util.concurrent.Executors;
 
 /** 방송을 트는 서비스. 화면이 꺼지거나 앱을 닫아도 이어진다 */
 public final class Radio extends Service {
-    static final String AIR = "air", PLAY = "play", TOGGLE = "toggle", NEXT = "next", PREV = "prev", IDLE = "idle";
+    static final String PLAY = "play", TOGGLE = "toggle", NEXT = "next", PREV = "prev", IDLE = "idle";
 
     interface Ui { void changed(); }
 
     static Radio me;
     static Ui ui;
+    /** 시작하지 못한 까닭. 화면이 읽고 지운다 */
+    static String trouble = "";
 
     /** 소리 하나. 둘을 번갈아 쓰며 겹쳐 넘긴다 */
     private static final class Deck { MediaPlayer mp; int i; boolean done; }
@@ -42,7 +44,7 @@ public final class Radio extends Service {
     private int fails, beat;
     /** 남은 순서를 하나도 열 수 없음 */
     private boolean dry, studying;
-    private boolean ducked, resumeAfter, counted, checked;
+    private boolean ducked, resumeAfter, counted;
     private volatile boolean gone;
     private long began, pausedAt;
 
@@ -51,7 +53,7 @@ public final class Radio extends Service {
     Plan plan;
     int at = -1;
     volatile boolean playing;
-    boolean loading, auto;
+    boolean loading;
 
     @Override public IBinder onBind(Intent i) { return null; }
 
@@ -86,8 +88,7 @@ public final class Radio extends Service {
         String a = i == null ? null : i.getAction();
         try { Compat.foreground(this, Notes.AIR, note()); } catch (RuntimeException e) { Rec.add("앞에 서지 못함: " + e.getMessage()); }
         if (IDLE.equals(a)) { idle(); return START_NOT_STICKY; }
-        if (AIR.equals(a)) air(i.getStringExtra("ch"), i.getBooleanExtra("test", false));
-        else if (PLAY.equals(a)) begin(i.getStringExtra("ch"), i.getIntExtra("at", 0));
+        if (PLAY.equals(a)) begin(i.getStringExtra("ch"), i.getIntExtra("at", 0));
         else if (loading) { }
         else if (plan == null) end("남은 방송 없음");
         else if (TOGGLE.equals(a)) { if (playing) pause("단추"); else resume(); }
@@ -96,27 +97,11 @@ public final class Radio extends Service {
         return START_NOT_STICKY;
     }
 
-    /** 정한 시각. 통화 중이거나 다른 소리를 듣고 있으면 끼어들지 않는다 */
-    private void air(String c, boolean test) {
-        if (playing || loading) { Rec.add("이미 방송 중이라 알람은 넘김"); return; }
-        if (am.getMode() != AudioManager.MODE_NORMAL || am.isMusicActive()) {
-            Rec.add("다른 소리가 나고 있어 알림만 보냄(소리 상태 " + am.getMode() + ")");
-            Notes.invite(this, c, "방송 시간이에요. 누르면 시작해요");
-            if (plan == null) end("끼어들지 않음");
-            return;
-        }
-        auto = true; checked = false;
-        reset();
-        ch = c;
-        prepareShow(test ? null : Station.day(System.currentTimeMillis()), 0, 0);
-    }
-
     private void begin(String c, int start) {
-        auto = false;
         reset();
         ch = c;
         Station.Ready r = Station.peek(c);
-        if (r != null && r.plan != null && !r.plan.items.isEmpty()) take(r, start); else prepareShow(null, start, 0);
+        if (r != null && r.plan != null && !r.plan.items.isEmpty()) take(r, start); else prepareShow(start, 0);
     }
 
     private void reset() {
@@ -130,23 +115,23 @@ public final class Radio extends Service {
         say("방송을 준비하고 있어요");
     }
 
-    private void prepareShow(final String want, final int start, final int turn) {
+    private void prepareShow(final int start, final int turn) {
         final int t = token;
         loader.execute(new Runnable() { @Override public void run() {
             Station.Ready r = null; String why = null;
-            try { r = Station.load(Radio.this, ch, want); } catch (Exception e) { why = String.valueOf(e.getMessage()); }
+            try { r = Station.load(Radio.this, ch); } catch (Exception e) { why = String.valueOf(e.getMessage()); }
             final Station.Ready got = r; final String no = why;
             h.post(new Runnable() { @Override public void run() {
                 if (t != token || gone) return;
-                boolean old = got != null && want != null && !got.show.date.equals(want), empty = got != null && got.show.voiced() == 0;
-                if (got != null && !old && !empty && !got.plan.items.isEmpty()) { take(got, start); return; }
-                String w = got == null ? "불러오지 못함(" + no + ")" : old ? "오늘 회가 아직 없음" : empty ? "목소리가 아직 없음" : "틀 것이 없음";
+                boolean empty = got != null && got.show.voiced() == 0;
+                if (got != null && !empty && !got.plan.items.isEmpty()) { take(got, start); return; }
+                String w = got == null ? "불러오지 못함(" + no + ")"  : empty ? "목소리가 아직 없음" : "틀 것이 없음";
                 Rec.add(w + " · " + (turn + 1) + "번째");
-                if (turn < 2 && auto) {
-                    h.postDelayed(new Runnable() { @Override public void run() { if (t == token && !gone) prepareShow(want, start, turn + 1); } }, turn == 0 ? 10000 : 30000);
+                if (turn < 2) {
+                    h.postDelayed(new Runnable() { @Override public void run() { if (t == token && !gone) prepareShow(start, turn + 1); } }, 3000);
                     return;
                 }
-                if (auto) Notes.invite(Radio.this, ch, old || empty ? "오늘 방송이 아직 준비되지 않았어요" : "인터넷이 이어지지 않아 시작하지 못했어요");
+                trouble = empty ? "목소리가 아직 만들어지지 않았어요. 조금 뒤에 다시 눌러 주세요." : "방송을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.";
                 end(w);
             } });
         } });
@@ -158,7 +143,7 @@ public final class Radio extends Service {
         int f = am.requestAudioFocus(focus, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
         int n = 0;
         for (Plan.Item x : plan.items) if (x.kind == Plan.SONG) n++;
-        Rec.add("방송 시작 " + ch + " " + show.date + (auto ? " · 저절로" : " · 직접") + " · 순서 " + plan.items.size() + ", 곡 " + n + (plan.shortOfSongs ? "(모자람)" : "") + ", 이야기 " + show.voiced() + "/" + show.talks.size()
+        Rec.add("방송 시작 " + ch + " " + show.date + " · 순서 " + plan.items.size() + ", 곡 " + n + (plan.shortOfSongs ? "(모자람)" : "") + ", 이야기 " + show.voiced() + "/" + show.talks.size()
             + " · 음악 허용 " + (Library.allowed(this) ? "됨" : "안 됨") + " · 소리 차례 " + (f == AudioManager.AUDIOFOCUS_REQUEST_GRANTED ? "받음" : "거절됨") + " · 음량 " + am.getStreamVolume(AudioManager.STREAM_MUSIC) + "/" + am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
         session.setActive(true);
         study();
@@ -244,10 +229,6 @@ public final class Radio extends Service {
         try { d.mp.start(); } catch (IllegalStateException e) { Rec.add("시작하지 못함 " + (at + 1) + "번"); d.done = true; go(at + 1, false); return; }
         if (!lock.isHeld()) lock.acquire(150 * 60000L);
         Rec.add((at + 1) + "/" + plan.items.size() + " 재생" + (cross ? " · 겹침" : ""));
-        if (auto && !checked) {
-            checked = true;
-            h.postDelayed(new Runnable() { @Override public void run() { if (!gone && playing) Rec.add("저절로 시작 3초 뒤: 소리 " + (am.isMusicActive() ? "나는 중" : "안 남") + ", 자리 " + pos() + "ms"); } }, 3000);
-        }
         say("");
         h.removeCallbacks(tick); h.post(tick);
         load(at + 1, false);

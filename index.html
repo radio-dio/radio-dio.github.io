@@ -139,7 +139,6 @@ button.chip::after{content:'';position:absolute;inset:-9px 0}
     <button id="play" aria-label="재생"><svg viewBox="0 0 24 24" fill="currentColor"><path id="playIcon" d="M7 4.5v15l12.5-7.5z"/></svg></button>
     <button id="next" aria-label="다음 순서로"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5v14l9-7zM15 5h3v14h-3z"/></svg>다음</button>
   </div>
-  <button id="mineGo" class="btn fill" hidden>눌러서 내 음악으로 시작</button>
   <div id="state">화면을 꺼도 방송은 이어집니다.</div>
   <nav class="knobs" aria-label="메뉴">
     <button class="knob" aria-expanded="false" aria-controls="p-show"><b></b>Time</button>
@@ -168,8 +167,6 @@ select,input[type=number],input[type=password]{background:#0f1527;border:1px sol
 .btn:disabled{opacity:.5}
 .range{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}
 .range input{width:5.5em}
-#mineGo{flex:none;width:100%;min-height:52px;margin-top:10px;font-size:16px}
-#mineGo[hidden]{display:none}
 .picks{display:flex;flex-wrap:nowrap;gap:8px}
 .picks .btn{flex:1 1 0;min-width:0;padding:0 6px;white-space:nowrap;font-size:14px}
 .btn:disabled{opacity:.4}
@@ -487,7 +484,7 @@ const deep = () => !!EP && CH !== 'space' && CH !== 'now' && !EP.talks.some(t =>
 const TAIL = 2, gapSongs = () => { const L = +$('len').value; return L >= 75 ? 2 : 1; };
 const hasHi = () => !!EP && EP.talks.length > 1 && EP.talks[0].key === 'hi';     // 인사말이 따로 있는 회(12월 26일부터): 인사말 뒤에는 늘 한 곡
 function choose() {
-  const pool = (st.sampleOnly ? [] : mine).filter(t => t.bpm && !t.err && t.dur >= 45 && t.dur <= 720), mode = $('tempo').value;   // 효과음·긴 모음 파일은 뺀다
+  const pool = mine.filter(t => t.bpm && !t.err && t.dur >= 45 && t.dur <= 720), mode = $('tempo').value;   // 효과음·긴 모음 파일은 뺀다
   const mains = mode === 'fast' ? rank(pool.filter(t => t.bpm > HI), 122)
               : mode === 'slow' ? rank(pool.filter(t => t.bpm < LO), 68)
               : rank(pool.filter(t => t.bpm >= LO && t.bpm <= HI), 95);
@@ -802,8 +799,6 @@ const decks = [new Audio(), new Audio()];
 decks.forEach(d => d.preload = 'auto');
 let audio = decks[0];                 // 지금 나오는(또는 멈춰 둔) 쪽
 const other = () => audio === decks[0] ? decks[1] : decks[0];
-const waitEl = new Audio(); waitEl.preload = 'none';   // 방송 예고를 눌렀을 때 시작 전까지 나오는 연주곡
-let wt = null;                        // 기다리는 중이면 {at: 시작 시각}
 let pre = null, preJob = 0, tail = null;   // pre: 다른 쪽에 미리 실어 둔 순서 {from, i, x} · tail: 끝나 가는 앞 소리 {d, talk}
 const blobs = {};
 SAMPLE.map(t => t.file).concat(Object.values(SIG).flatMap(o => Object.values(o))).forEach(f => fetch(f).then(r => r.ok ? r.blob() : null).then(b => { if (b) blobs[f] = URL.createObjectURL(b); }).catch(() => {}));
@@ -901,7 +896,7 @@ function resumeScreen() {
 
 function setPlayIcon() {
   store.set('onair', st.playing ? '1' : '0');
-  const on = st.playing || (!!wt && !waitEl.paused);
+  const on = st.playing;
   $('playIcon').setAttribute('d', on ? 'M6 4.5h4v15H6zM14 4.5h4v15h-4z' : 'M7 4.5v15l12.5-7.5z');
   $('play').setAttribute('aria-label', on ? '잠시 멈춤' : '재생');
   $('lamp').classList.toggle('on', st.playing);
@@ -954,7 +949,7 @@ function go(i, cross) {
   openSong(x.t).then(o => { if (tok === st.token && st.playing) playSrc(o, meta); else if (o.own) URL.revokeObjectURL(o.src); },
     () => { if (tok !== st.token) return; note('열지 못함 ' + (i + 1)); $('state').textContent = `「${x.t.title}」을 열지 못해 다음으로 넘어가요.`; go(st.i + 1); });
 }
-function quiet() { if (!wt) waitEl.pause(); decks.forEach(d => { if (!d.paused) { d._self = true; d.pause(); } }); tail = null; }   // 우리가 멈춤: 곧 오는 pause 소식은 바깥 것이 아님
+function quiet() { decks.forEach(d => { if (!d.paused) { d._self = true; d.pause(); } }); tail = null; }   // 우리가 멈춤: 곧 오는 pause 소식은 바깥 것이 아님
 const mediaState = v => { try { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = v; } catch (e) {} };
 // o가 없으면 다른 쪽에 미리 실어 둔 것을 튼다. 앞 소리는 새 소리가 실제로 나온 뒤에야 멈춘다
 function playSrc(o, meta, cross) {
@@ -1067,7 +1062,7 @@ function outside() {
 }
 // 새 판이 올라왔는데 폰이 남겨 둔 옛 페이지를 열었으면 한 번만 새로 연다(주소마다 ?ch=… 따로 남아서 채널 따라 옛 판이 보일 수 있음). 듣는 중이거나 메뉴를 열어 둔 동안은 하지 않음
 async function newerPage() {
-  const idle = () => !document.hidden && !wt && st.i < 0 && !st.playing && !document.querySelector('.knob[aria-expanded=true]');
+  const idle = () => !document.hidden && st.i < 0 && !st.playing && !document.querySelector('.knob[aria-expanded=true]');
   if (!idle()) return;
   try {
     const r = await fetch(location.href, {cache: 'no-cache'}), lm = r.ok && r.headers.get('last-modified');
@@ -1107,7 +1102,7 @@ function finish(msg, keepSpot) {
   if (!keepSpot) clearSpot();                     // 끝났거나 바꿨으면 이어 들을 자리는 없음
   st.token++; st.playing = false; quiet(); preJob++; pre = null; mediaState('paused');
   setPlayIcon(); $('nowLabel').textContent = msg; $('state').textContent = msg;
-  st.i = -1; st.endAt = 0; $('timer').value = '0'; st.sampleOnly = false;
+  st.i = -1; st.endAt = 0; $('timer').value = '0';
   setPlayIcon();
   if (st.lock) { st.lock.release().catch(() => {}); st.lock = null; }
   if (pendingBuild) { pendingBuild = false; build(); }
@@ -1119,8 +1114,6 @@ async function keepAwake() {
 let warned = null;                     // 목소리를 기다린다고 한 번 알린 회
 $('play').addEventListener('click', async () => {
   if (!EP) return;
-  if (wt) return waitPlay();
-  if (held) return startMine();                     // 허용을 기다리던 예고 방송
   if (st.playing) {
     st.playing = false; st.token++; quiet(); setPlayIcon(); mediaState('paused');
     saveSpot();
@@ -1147,8 +1140,6 @@ $('play').addEventListener('click', async () => {
   if (st.loaded === st.i) audio.play().then(() => { mediaState('playing'); note('다시 재생'); if (!tail) prefetch(st.i + 1); }, () => {}); else go(st.i);
 });
 $('next').addEventListener('click', () => {
-  if (held) return startMine();
-  if (wt) { if (needFolder()) { hold(); return startMine(); } return air(); }   // 기다리지 않고 바로 시작
   if (!st.playing) { st.playing = true; setPlayIcon(); }
   go(nextIdx());
 });
@@ -1170,7 +1161,7 @@ function dropStart() {
   st.startAt = null; return true;
 }
 function standbyScreen() {
-  if (st.i >= 0 || !prog[0] || wt) return;
+  if (st.i >= 0 || !prog[0]) return;
   openScreen('재생을 누르면 시작해요');
   if (/여기서 시작해요|처음부터 시작해요/.test($('state').textContent)) $('state').textContent = '';
 }
@@ -1181,7 +1172,6 @@ function jumpTo(i) {
     st.startAt = i || null; st.seekAt = 0;
     if (st.startAt == null && pendingBuild) { pendingBuild = false; build(); }
     renderNeedle();
-    if (wt) return;                                 // 기다리는 중: 정한 시각에 그 자리에서 시작
     const x = prog[i];
     if (!i) openScreen('재생을 누르면 시작해요');
     else if (x.kind === 'talk') showTalk(x, `Start here · ${x.stop}`);
@@ -1269,7 +1259,6 @@ const pickButtons = () => {
   const wait = !!dir && dirPerm !== 'granted';
   $('reopen').disabled = !dir;
   $('reopen').classList.toggle('fill', wait); $('pickDir').classList.toggle('fill', !wait);
-  mineUI();
 };
 const KEEP = ['title', 'artist', 'bpm', 'rmsDb', 'density', 'dur', 'err', 'size', 'mtime', 'mood', 'inst', 'inst2', 'instMe'];
 const slim = o => Object.fromEntries(KEEP.filter(k => o[k] !== undefined).map(k => [k, o[k]]));
@@ -1277,7 +1266,7 @@ const slim = o => Object.fromEntries(KEEP.filter(k => o[k] !== undefined).map(k 
 $('pick').addEventListener('click', () => $('files').click());
 $('files').addEventListener('change', e => useFiles([...e.target.files].map(f => ({path: f.name, file: f})), false));
 $('dir').addEventListener('change', e => useFiles([...e.target.files].filter(f => AUDIO.test(f.name)).map(f => ({path: f.webkitRelativePath || f.name, file: f})), false));
-$('reopen').addEventListener('click', () => wt || held ? startMine() : reopenDir(false));
+$('reopen').addEventListener('click', () => reopenDir(false));
 $('pickDir').addEventListener('click', async () => {
   if (window.showDirectoryPicker) {
     try {
@@ -1655,7 +1644,7 @@ async function loadEssay(date) {
     url: `${LM}${e.audio.url}?v=${e.audio.hash || ''}`, dur: e.audio.seconds, paras: e.readAloud.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean)};
 }
 let spaceJob = 0;
-async function loadSpace(lead, after) {              if (!after) endWait();   // after: 방송이 끝난 뒤 다음 차례만 새로 짬
+async function loadSpace(lead, after) {   // after: 방송이 끝난 뒤 다음 차례만 새로 짬
   const job = ++spaceJob, gone = () => job !== spaceJob || CH !== 'space';
   let sp = null; try { sp = lead || after ? null : JSON.parse(store.get('spot-space') || 'null'); } catch (e) {}
   if (sp && !(Date.now() - sp.when < SPOT_KEEP && INDEX.some(e => e.date === sp.date))) sp = null;
@@ -1715,7 +1704,7 @@ setInterval(async () => {
 }, window.__poll ?? 60000);
 async function loadEpisode(date) {
   if (CH === 'space') return loadSpace(date);
-  const ch = CH; endWait();
+  const ch = CH;
   try {
     const r = await fetch(`episodes/${ch}/${date}.json`, {cache: 'no-cache'});
     if (!r.ok) throw new Error(r.status);
@@ -1762,123 +1751,17 @@ async function loadChannel(lead) {                   // lead: 예고 알림이 �
 document.querySelectorAll('.bandsw button').forEach(b => b.addEventListener('click', () => {
   if (b.dataset.ch === CH) return;
   if (st.i >= 0) { saveSpot(); finish('채널을 바꿨어요.', true); }   // 듣던 자리는 이 채널에 남겨 둔다
-  endWait();
   CH = b.dataset.ch; store.set('channel', CH);
   resumed = false; dropStart();
   loadChannel();
 }));
-/* ---------- 방송 예고 ----------
-   정한 시각(Drive 매일 9시, Night 매일 21시, Space 토요일 12시)에 GitHub Actions(tools/notify.mjs)가 알림을 보내고, 알림은 test/sw.js가 받는다.
-   누르면 ?ch=…&at=…&date=…로 열려 연주곡이 나오다가, at이 되면 그 여운 위로 방송이 시작된다. 누르지 않으면 아무 일도 없다. */
-const WAIT_SEC = 300;                                // 연주곡의 이 자리가 방송 시작. 뒤 6초는 여운(tools/make_wait.py)
-const clockOf = t => new Date(t).toLocaleTimeString('ko-KR', {hour: 'numeric', minute: '2-digit'});
-let inviteJob = 0;
-async function invite({ch, at, date}) {
-  if (!['night', 'drive', 'space'].includes(ch) || !(at > 0)) return loadChannel();
-  const job = ++inviteJob;
-  if (st.i >= 0) { saveSpot(); finish('예고한 방송으로 옮겨요.', true); }
-  endWait(); dropStart();
-  CH = ch; store.set('channel', CH); resumed = true;  // 듣던 자리가 아니라 처음부터
-  note(`예고로 열림 ${ch} ${clockOf(at)}`);
-  await loadChannel(date);
-  if (job !== inviteJob || CH !== ch || st.i >= 0 || !EP || !prog.length) return;
-  history.replaceState(null, '', '?ch=' + ch);
-  if (Date.now() - at > 4 * 3600000) return;         // 한참 지난 예고: 그 채널만 열어 둔다
-  for (let k = 0; k < 40 && !libDone; k++) await new Promise(f => setTimeout(f, 200));   // 기억한 곡 목록을 읽을 때까지
-  if (job !== inviteJob || CH !== ch || st.i >= 0) return;
-  note(`음악 ${dir ? dirPerm : '기억한 폴더 없음'} ${mine.length}곡`);
-  dropStart(); arm(at);
-}
-const needFolder = () => !!dir && dirPerm !== 'granted';
-/* 크롬이 폴더 허용을 풀어 둔 날(작가 결정 2026-12-26): 견본 곡으로 넘어가지 않고, 누르면 허용을 묻고 내 음악으로 시작한다.
-   누르지 않으면 방송은 시작하지 않는다. 허용하지 않았으면 한 번 더 누를 때 견본 곡으로 */
-let held = false, declined = false;
-function mineUI() {
-  const on = held || (!!wt && needFolder());
-  $('mineGo').hidden = !on;
-  $('mineGo').textContent = declined ? '견본 곡으로 듣기' : wt && !held ? '눌러서 내 음악으로 듣기' : '눌러서 내 음악으로 시작';
-}
-function hold() {
-  wt = null; held = true; waitEl.pause(); mediaState('paused'); setPlayIcon(); note('폴더 허용을 기다림');
-  $('prog').style.width = 0;
-  openScreen('방송이 기다리고 있어요');
-  $('state').textContent = '크롬이 음악 폴더 허용을 다시 물어요. 위의 단추를 누르고 허용해 주세요.';
-  mineUI();
-}
-async function startMine() {
-  if (declined && held) { note('견본 곡으로 시작'); return begin(true); }
-  const ok = !needFolder() || await reopenDir(true);
-  note(ok ? '폴더 허용됨' : '폴더 허용 안 됨');
-  if (ok) { declined = false; if (held) return begin(false); mineUI(); if (wt) { waitScreen(); if (waitEl.paused) waitGo(); } return; }
-  if (held && !document.hidden) { declined = true; mineUI(); $('state').textContent = '폴더를 열지 못했어요. 한 번 더 누르면 견본 곡으로 들어요. 다른 폴더는 Music의 「폴더 선택」에서 골라요.'; }
-}
-$('mineGo').addEventListener('click', startMine);
-function arm(at) {
-  wt = {at};
-  if (at - Date.now() < 1500) return air();          // 늦게 누르면 바로 시작
-  const left = () => (at - Date.now()) / 1000;
-  waitEl.volume = 1; waitEl.loop = left() > WAIT_SEC + 2; waitEl.src = 'signal/wait.mp3?v=3';
-  waitEl.onloadedmetadata = () => { if (wt) waitEl.currentTime = Math.max(0, WAIT_SEC - left()); };   // 곡의 끝과 방송의 시작을 맞춘다
-  if ('mediaSession' in navigator) { try { navigator.mediaSession.metadata = new MediaMetadata({title: EP.title, artist: `RADIODIO · ${clockOf(at)}`, album: 'RADIODIO'}); } catch (e) {} }
-  mineUI();
-  waitGo();
-}
-function waitGo() {
-  waitScreen();
-  waitEl.play().then(() => { note('기다리기 시작'); mediaState('playing'); setPlayIcon(); waitScreen(); }, e => { if (!wt || e.name === 'AbortError') return; note('연주곡을 저절로 못 틂 ' + e.name); setPlayIcon(); $('state').textContent = `${clockOf(wt.at)}에 시작해요. 재생을 한 번 눌러 주세요.`; });
-}
-function waitScreen() {
-  if (!wt) return;
-  showSig({stop: ''}, ' ');
-  $('state').textContent = `${clockOf(wt.at)}에 시작해요.` + (needFolder() ? ' 그 전에 위의 단추를 눌러 음악 폴더를 허용해 주세요.' : '');
-  waitTick();
-}
-function waitTick() {
-  if (!wt) return;
-  const s = Math.max(0, Math.ceil((wt.at - Date.now()) / 1000));
-  if (!s) return air();
-  $('nowLabel').textContent = `Starts in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-  $('prog').style.width = Math.max(0, 100 - s / WAIT_SEC * 100) + '%';
-}
-async function waitPlay() {                          // 기다리는 동안의 재생 단추
-  if (waitEl.paused) { if (needFolder()) reopenDir(true).then(waitScreen); return waitGo(); }
-  endWait(); mediaState('paused'); standbyScreen();
-  $('state').textContent = '기다리기를 멈췄어요. 재생을 누르면 바로 시작해요.';
-}
-function endWait() { held = declined = false; mineUI(); if (!wt) return; wt = null; waitEl.pause(); setPlayIcon(); mineUI(); }
-function air() {
-  if (!wt) return;
-  if (needFolder()) return hold();
-  note(`예고 방송 시작 ${((Date.now() - wt.at) / 1000).toFixed(1)}초`);
-  begin(false);
-}
-function begin(sample) {
-  wt = null; held = declined = false; mineUI(); airAt = Date.now();
-  if (sample) { st.sampleOnly = true; build(); }     // 폴더를 허용하지 않고 듣겠다고 했을 때만
-  st.mute = !attachVoices();
-  st.playing = true; setPlayIcon();
-  const m = +$('timer').value; if (m && !st.endAt) st.endAt = Date.now() + m * 60000;
-  $('state').textContent = st.mute ? '목소리가 없는 꼭지는 건너뛰고 틀어요.' : '재생 중이에요. 화면을 꺼도 이어집니다.';
-  const at = st.startAt ?? 0; st.startAt = null; st.seekAt = st.seekNext = 0;
-  go(at);
-}
-let airAt = 0;
-waitEl.addEventListener('timeupdate', () => {
-  if (wt) return waitTick();
-  const t = (Date.now() - airAt) / 6000;             // 방송 밑에서 연주곡이 잦아든다
-  if (t >= 1) waitEl.pause(); else waitEl.volume = Math.max(0, 1 - t);
-});
-waitEl.addEventListener('pause', () => { if (wt) { note('기다리던 연주곡이 멈춤'); setPlayIcon(); } });
-setInterval(waitTick, 500);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && wt && waitEl.paused) waitGo(); });
-if ('serviceWorker' in navigator) {
-  // 라디오가 이미 열려 있으면 알림이 새 창 대신 이 창에 말을 건다
-  navigator.serviceWorker.addEventListener('message', e => { const d = e.data || {}; if (!d.onair) return; if (e.ports[0]) e.ports[0].postMessage(1); invite(d.onair); });
-  navigator.serviceWorker.startMessages();
-  navigator.serviceWorker.getRegistration('test/').then(g => g && g.update()).catch(() => {});   // 알림을 받는 코드도 새 판으로
-}
-{ const q = new URLSearchParams(location.search), at = +q.get('at');
-  if (at) invite({ch: q.get('ch'), at, date: q.get('date')}); else loadChannel(); }
+// 방송 예고 알림은 없앰(작가 결정 2026-12-26). 이 폰에 남은 알림 등록도 지운다
+if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistration('test/').then(async g => {
+  if (!g || !new URL(g.scope).pathname.startsWith('/test')) return;
+  const p = g.pushManager && await g.pushManager.getSubscription(); if (p) await p.unsubscribe();
+  await g.unregister();
+}).catch(() => {});
+loadChannel();
 checkStore(true);
 }
 </script>

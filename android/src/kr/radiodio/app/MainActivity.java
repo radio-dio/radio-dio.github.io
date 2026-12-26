@@ -2,30 +2,33 @@ package kr.radiodio.app;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
-import android.os.PowerManager;
 import android.os.Process;
+import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.Window;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import java.text.SimpleDateFormat;
-import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
@@ -34,8 +37,9 @@ public final class MainActivity extends Activity implements Radio.Ui {
     private static final String NOTE = "android.permission.POST_NOTIFICATIONS";
     private final Handler h = new Handler();
     private Typeface body, bold, flag;
-    private TextView lamp, sub, label, head, artist, text, state, music;
-    private TextView[] chs, tempos, lens, autos;
+    private TextView lamp, sub, label, head, artist, allow, counts;
+    private Prose text, state;
+    private TextView[] chs, tempos, lens;
     private View bar;
     private ImageView play;
     private ScrollView scroll;
@@ -55,18 +59,17 @@ public final class MainActivity extends Activity implements Radio.Ui {
         flag = Typeface.createFromAsset(getAssets(), "flag.ttf");
         getWindow().setStatusBarColor(0xff0d1222); getWindow().setNavigationBarColor(0xff0d1222);
         build();
-        Alarms.all(this);
         if (b == null) intent(getIntent());
     }
 
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); intent(i); }
 
     private void intent(Intent i) {
+        if (Intent.ACTION_SEND.equals(i.getAction())) { Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM); i.setAction(null); if (u != null) receive(u); return; }
         String c = i.getStringExtra("ch");
         if (c == null) return;
         if (!c.equals(ch)) { ch = c; startAt = 0; Station.prefs(this).edit().putString("ch", c).apply(); }
-        if (i.getBooleanExtra("play", false) && (Radio.me == null || !Radio.me.playing)) play(0);
-        i.removeExtra("ch"); i.removeExtra("play");
+        i.removeExtra("ch");
     }
 
     @Override protected void onResume() {
@@ -75,16 +78,14 @@ public final class MainActivity extends Activity implements Radio.Ui {
         if (Radio.me != null && Radio.me.plan != null) ch = Radio.me.ch;
         boolean m = Library.allowed(this), n = checkSelfPermission(NOTE) == PackageManager.PERMISSION_GRANTED;
         boolean asked = Station.prefs(this).getBoolean("asked", false);
-        Rec.add("앱 엶 · 음악 허용 " + (m ? "됨" : "안 됨") + " · 알림 허용 " + (n ? "됨" : "안 됨") + " · 배터리 제한 " + (free() ? "없음" : "있음"));
+        Rec.add("앱 엶 · 음악 허용 " + (m ? "됨" : "안 됨") + " · 알림 허용 " + (n ? "됨" : "안 됨"));
         if ((!m || !n) && !asked) { Station.prefs(this).edit().putBoolean("asked", true).apply(); requestPermissions(new String[]{Library.ALLOW, NOTE}, 1); }
-        load(); changed(); measure();
+        load(); changed(); measure(); tag();
     }
 
     @Override protected void onPause() { super.onPause(); front = false; run++; if (Radio.ui == this) Radio.ui = null; }
 
-    @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) { for (int i = 0; i < p.length; i++) Rec.add(p[i].substring(p[i].lastIndexOf('.') + 1) + (r[i] == 0 ? " 허용" : " 거절")); load(); measure(); }
-
-    private boolean free() { return ((PowerManager) getSystemService(POWER_SERVICE)).isIgnoringBatteryOptimizations(getPackageName()); }
+    @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) { for (int i = 0; i < p.length; i++) Rec.add(p[i].substring(p[i].lastIndexOf('.') + 1) + (r[i] == 0 ? " 허용" : " 거절")); load(); measure(); tag(); }
 
     /* ---------- 뒤에서 하는 일 ---------- */
     private void load() {
@@ -92,7 +93,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
         loading = true; trouble = "";
         new Thread() { @Override public void run() {
             String no = "";
-            try { Station.load(MainActivity.this, c, null); } catch (Exception e) { no = "방송을 불러오지 못했어요. 인터넷 연결을 확인해 주세요."; Rec.add("불러오지 못함: " + e.getMessage()); }
+            try { Station.load(MainActivity.this, c); } catch (Exception e) { no = "방송을 불러오지 못했어요. 인터넷 연결을 확인해 주세요."; Rec.add("불러오지 못함: " + e.getMessage()); }
             final String w = no;
             h.post(new Runnable() { @Override public void run() { if (c.equals(ch)) { loading = false; trouble = w; changed(); } } });
         } }.start();
@@ -114,7 +115,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
             final List<Song> todo = Library.todo(MainActivity.this);
             if (todo.isEmpty()) return;
             final int[] next = {0};
-            for (int k = 0; k < 2; k++) new Thread() { @Override public void run() {
+            for (int k = 0; k < 3; k++) new Thread() { @Override public void run() {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
                 while (me == run) {
                     Radio r = Radio.me;
@@ -125,11 +126,90 @@ public final class MainActivity extends Activity implements Radio.Ui {
                     if (n % 10 == 0 || n == todo.size()) h.post(new Runnable() { @Override public void run() {
                         if (me != run) return;
                         Station.Ready p = Station.peek(ch);
-                        if (p != null && p.plan.shortOfSongs && Radio.me == null && startAt == 0) replan(); else changed();
+                        if (p != null && (p.plan.shortOfSongs || n == todo.size()) && Radio.me == null && startAt == 0) replan(); else changed();
                     } });
                 }
             } }.start();
         } }.start();
+    }
+
+    /** 지금 라디오가 보낸 곡 값을 받는다 */
+    private void receive(final Uri u) {
+        tell("곡 값을 받고 있어요");
+        new Thread() { @Override public void run() {
+            String w;
+            try {
+                java.io.InputStream in = getContentResolver().openInputStream(u);
+                byte[] b;
+                try { b = Net.read(in); } finally { in.close(); }
+                int[] n = !Library.allowed(MainActivity.this) ? new int[]{0, 0, 0} : Library.take(MainActivity.this, new String(b, "UTF-8"));
+                w = n == null ? "라디오에서 보낸 파일이 아니에요" : !Library.allowed(MainActivity.this) ? "먼저 음악을 허용해 주세요" : n[0] == 0 ? "맞는 곡을 찾지 못했어요" : "받았어요. 빠르기 " + nn(n[1]) + "곡, 분위기 " + nn(n[2]) + "곡";
+                Station.again(MainActivity.this, ch);
+            } catch (Exception e) { w = "받지 못했어요"; Rec.add("곡 값을 받지 못함: " + e); }
+            final String t = w;
+            h.post(new Runnable() { @Override public void run() { startAt = 0; tell(t); measure(); } });
+        } }.start();
+    }
+
+    private void tag() {
+        final String key = Station.prefs(this).getString("key", "");
+        if (key.isEmpty() || !Library.allowed(this)) return;
+        new Thread() { @Override public void run() {
+            Library.tag(getApplicationContext(), key);
+            h.post(new Runnable() { @Override public void run() { if (Radio.me == null && startAt == 0) replan(); else changed(); } });
+        } }.start();
+        h.postDelayed(new Runnable() { @Override public void run() { changed(); if (front && Library.tagging()) h.postDelayed(this, 3000); } }, 1500);
+    }
+
+    private static String nn(int n) { return String.format(Locale.US, "%,d", n); }
+
+    private void tell(final String s) {
+        trouble = s; changed();
+        h.postDelayed(new Runnable() { @Override public void run() { if (s.equals(trouble)) { trouble = ""; changed(); } } }, 8000);
+    }
+
+    private String countText() {
+        int[] n = Library.count();
+        String t = Library.tagTrouble;
+        return "곡 " + nn(n[1]) + "\n빠르기 " + nn(n[0]) + "\n분위기 " + nn(Library.moods()) + (Library.tagging() ? " · 살피는 중" : "") + (t.isEmpty() ? "" : "\n" + t);
+    }
+
+    /** Music: 곡 읽은 정도, 지금 라디오에서 가져오기, 제미나이 키 */
+    private void music() {
+        final Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.VERTICAL); b.setBackground(box(0xff18213d, 20, LINE)); b.setPadding(dp(20), dp(20), dp(20), dp(16));
+        b.addView(text("Music", 21, INK, bold));
+        counts = text(countText(), 15, INK, body); counts.setLineSpacing(0, 1.5f); counts.setPadding(0, dp(12), 0, dp(14)); b.addView(counts);
+        TextView bring = text("지금 라디오에서 가져오기", 15, 0xff14202a, bold);
+        bring.setGravity(Gravity.CENTER); bring.setMinHeight(dp(48)); bring.setBackground(box(rose(), 24, 0));
+        bring.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            d.dismiss();
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Show.SITE + "send/"))); } catch (RuntimeException e) { tell("크롬을 열지 못했어요"); }
+        } });
+        b.addView(bring, new LinearLayout.LayoutParams(-1, -2));
+        TextView kt = text("Gemini key", 13, MUTE, bold); kt.setPadding(0, dp(18), 0, dp(6)); b.addView(kt);
+        final EditText k = new EditText(this);
+        k.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        k.setTextSize(15); k.setTextColor(INK); k.setHintTextColor(MUTE); k.setHint("새 곡의 분위기를 물을 때만 써요"); k.setSingleLine();
+        k.setText(Station.prefs(this).getString("key", ""));
+        k.setBackground(box(0xff0f1630, 12, LINE)); k.setPadding(dp(12), 0, dp(12), 0); k.setMinHeight(dp(48)); k.setContentDescription("제미나이 키");
+        b.addView(k, new LinearLayout.LayoutParams(-1, -2));
+        TextView close = text("Close", 14, MOON, bold); close.setGravity(Gravity.CENTER); close.setMinHeight(dp(48));
+        close.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { d.dismiss(); } });
+        b.addView(close, new LinearLayout.LayoutParams(-1, -2));
+        d.setContentView(b);
+        d.setOnDismissListener(new DialogInterface.OnDismissListener() { @Override public void onDismiss(DialogInterface x) {
+            counts = null;
+            String s = k.getText().toString().replaceAll("\\s", "");
+            boolean fresh = !s.equals(Station.prefs(MainActivity.this).getString("key", ""));
+            Station.prefs(MainActivity.this).edit().putString("key", s).apply();
+            if (fresh) tag();
+        } });
+        d.show();
+        d.getWindow().setBackgroundDrawable(new ColorDrawable(0));
+        d.getWindow().setLayout(getResources().getDisplayMetrics().widthPixels - dp(36), -2);
     }
 
     /* ---------- 단추 ---------- */
@@ -146,24 +226,6 @@ public final class MainActivity extends Activity implements Radio.Ui {
         ch = c; startAt = 0;
         Station.prefs(this).edit().putString("ch", c).apply();
         load();
-    }
-
-    private void toggleAuto(int i) {
-        if (i == 2) {
-            boolean on = Alarms.testAt(this) > System.currentTimeMillis();
-            if (!on && Radio.me != null) Radio.me.end("시험을 위해 닫음");      // 멈춰 둔 방송이 남아 있으면 진짜 시험이 되지 않는다
-            Station.prefs(this).edit().putLong("test_at", on ? 0 : System.currentTimeMillis() + 10 * 60000L).putString("test_ch", ch).apply();
-        } else {
-            String c = i == 0 ? "drive" : "night";
-            Station.prefs(this).edit().putBoolean("auto_" + c, !Alarms.on(this, c)).apply();
-        }
-        Alarms.all(this);
-        changed();
-        boolean any = Alarms.on(this, "drive") || Alarms.on(this, "night") || Alarms.testAt(this) > System.currentTimeMillis();
-        if (any && !free() && !Station.prefs(this).getBoolean("battery", false)) {
-            Station.prefs(this).edit().putBoolean("battery", true).apply();
-            try { startActivity(new Intent("android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", Uri.parse("package:" + getPackageName()))); } catch (RuntimeException e) { Rec.add("배터리 창을 못 엶: " + e); }
-        }
     }
 
     private void report() {
@@ -272,7 +334,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
         in.setOrientation(LinearLayout.VERTICAL);
         head = text("", 24, MOON, bold); head.setPadding(0, dp(12), 0, 0); in.addView(head);
         artist = text("", 15, MUTE, body); artist.setPadding(0, dp(6), 0, 0); in.addView(artist);
-        text = text("", 17, INK, body); text.setLineSpacing(0, 1.45f); text.setPadding(0, dp(12), 0, dp(18)); Compat.justify(text); in.addView(text);
+        text = new Prose(this, 17, INK, body, 1.7f, 0.7f); text.setPadding(0, dp(12), 0, dp(18)); in.addView(text, new LinearLayout.LayoutParams(-1, -2));
         scroll.addView(in);
         now.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-1, 0, 1); nl.topMargin = dp(10);
@@ -293,21 +355,21 @@ public final class MainActivity extends Activity implements Radio.Ui {
         for (int i = 0; i < 3; i++) { final int t = 2 - i; tempos[i].setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Station.prefs(MainActivity.this).edit().putInt("tempo_" + ch, t).apply(); replan(); } }); }
         for (int i = 0; i < 2; i++) { final int m = i == 0 ? 60 : 75; lens[i].setContentDescription(m + "분"); lens[i].setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Station.prefs(MainActivity.this).edit().putInt("len", m).apply(); replan(); } }); }
 
-        TextView t = text("Auto start", 12, MUTE, bold); t.setPadding(dp(4), dp(12), 0, dp(6)); all.addView(t);
-        autos = seg(row(all, 0), 1, "Drive 9:00", "Night 21:00", "In 10 min");
-        for (int i = 0; i < 3; i++) { final int k = i; autos[i].setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleAuto(k); } }); }
 
         LinearLayout foot = row(all, 8);
         FrameLayout f = new FrameLayout(this);
-        state = text("", 13, MUTE, body); state.setLineSpacing(0, 1.3f); Compat.justify(state);
+        state = new Prose(this, 13, MUTE, body, 1.45f, 0);
         f.addView(state, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL));
         f.setMinimumHeight(dp(44));
         foot.addView(f, new LinearLayout.LayoutParams(0, -2, 1));
-        music = text("Allow music", 13, MOON, bold); music.setGravity(Gravity.CENTER); music.setPadding(dp(10), 0, dp(6), 0); music.setMinHeight(dp(44));
-        music.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+        allow = text("Allow music", 13, MOON, bold); allow.setGravity(Gravity.CENTER); allow.setPadding(dp(10), 0, dp(6), 0); allow.setMinHeight(dp(44));
+        allow.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             startActivity(new Intent("android.settings.APPLICATION_DETAILS_SETTINGS", Uri.parse("package:" + getPackageName())));
         } });
-        foot.addView(music);
+        foot.addView(allow);
+        TextView mus = text("Music", 13, MOON, bold); mus.setGravity(Gravity.CENTER); mus.setPadding(dp(10), 0, dp(6), 0); mus.setMinHeight(dp(44));
+        mus.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { music(); } });
+        foot.addView(mus);
         TextView rep = text("Report", 13, MUTE, bold); rep.setGravity(Gravity.CENTER); rep.setPadding(dp(10), 0, dp(4), 0); rep.setMinHeight(dp(44));
         rep.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { report(); } });
         foot.addView(rep);
@@ -316,6 +378,8 @@ public final class MainActivity extends Activity implements Radio.Ui {
 
     @Override public void changed() {
         if (!front || dial == null) return;
+        if (!Radio.trouble.isEmpty()) { tell(Radio.trouble); Radio.trouble = ""; return; }
+        if (counts != null) counts.setText(countText());
         Radio r = mine() ? Radio.me : null;
         Station.Ready p = Station.peek(ch);
         Show show = r != null && r.show != null ? r.show : p == null ? null : p.show;
@@ -327,10 +391,6 @@ public final class MainActivity extends Activity implements Radio.Ui {
         on(chs[0], ch.equals("night")); on(chs[1], ch.equals("drive"));
         for (int i = 0; i < 3; i++) on(tempos[i], Station.tempo(this, ch) == 2 - i);
         on(lens[0], Station.minutes(this) == 60); on(lens[1], Station.minutes(this) != 60);
-        long test = Alarms.testAt(this);
-        boolean testing = test > System.currentTimeMillis();
-        on(autos[0], Alarms.on(this, "drive")); on(autos[1], Alarms.on(this, "night")); on(autos[2], testing);
-        autos[2].setText(testing ? new SimpleDateFormat("H:mm:ss", Locale.US).format(new Date(test)) : "In 10 min");
         dial.plan = plan; dial.at = plan == null ? -1 : at; dial.color = rose(); dial.invalidate();
         play.setBackground(box(rose(), 34, 0));
         play.setImageResource(air ? R.drawable.ic_pause : R.drawable.ic_play);
@@ -348,15 +408,15 @@ public final class MainActivity extends Activity implements Radio.Ui {
             boolean song = x != null && x.kind == Plan.SONG;
             head.setVisibility(song ? View.VISIBLE : View.GONE); artist.setVisibility(song ? View.VISIBLE : View.GONE);
             head.setText(song ? x.song.title : ""); artist.setText(song ? x.song.artist : "");
-            text.setText(x != null && x.kind == Plan.TALK ? x.talk.text() : "");
+            text.text(x != null && x.kind == Plan.TALK ? x.talk.text() : "");
             scroll.scrollTo(0, 0);
         }
-        label.setText(x == null ? (loading ? "방송을 불러오고 있어요" : "") : x.kind == Plan.SONG ? "Track " + x.no + " / " + plan.songs + (x.slow ? " · Slow" : "") : x.label());
+        label.setText(x == null ? (loading ? "방송을 불러오고 있어요" : "") : x.kind == Plan.SONG ? "Track " + x.no + " / " + plan.songs + (x.slow ? " · Slow" : "") + (x.song.mood == null || x.song.mood.isEmpty() ? "" : " · " + Mood.names(x.song.mood)) : x.label());
         boolean m = Library.allowed(this);
-        music.setVisibility(m ? View.GONE : View.VISIBLE);
+        allow.setVisibility(m ? View.GONE : View.VISIBLE);
         int[] n = Library.count();
         String s = !trouble.isEmpty() ? trouble : r != null && !r.state.isEmpty() ? r.state : !m ? "음악을 허용하면 폰의 곡이 나와요" : show != null && show.voiced() < show.talks.size() ? "목소리가 아직 다 만들어지지 않았어요"
-            : n[1] > 0 && n[0] < n[1] && !air ? "곡 빠르기 재는 중 " + n[0] + " / " + n[1] : testing ? "화면을 끄고 기다려 보세요" : "";
-        state.setText(s);
+            : n[1] > 0 && n[0] < n[1] && !air ? "곡 빠르기 재는 중 " + n[0] + " / " + n[1] : "";
+        state.text(s);
     }
 }

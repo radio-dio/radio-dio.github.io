@@ -71,6 +71,30 @@ public class T {
         List<Song> raw = new ArrayList<Song>(); for (int i = 0; i < 40; i++) { Song s = new Song(); s.path = "r" + i; s.artist = "" + i; s.sec = 200; raw.add(s); }
         ok(line(Plan.of(night, raw, 1, 60, none, now)).equals(want[0][1]), "안 잰 곡으로 채움 " + line(Plan.of(night, raw, 1, 60, none, now)));
 
+        // 분위기: 그날 이야기에 맞는 곡이 앞에
+        Show plainShow = night; ok(!Mood.want(night).isEmpty(), "바라는 분위기 " + Mood.want(night));
+        List<Song> tagged = new ArrayList<Song>(); for (int i = 0; i < 400; i++) { Song s = new Song(); s.path = "q" + i; s.artist = "g" + i; s.bpm = 85 + i % 20; s.sec = 200; s.mood = Arrays.asList(Mood.KEYS.get(i % 11)); tagged.add(s); }
+        int fit = 0, all1 = 0; for (Plan.Item x : Plan.of(night, tagged, 1, 60, none, now).items) if (x.kind == Plan.SONG && !x.slow) { all1++; if (Mood.fit(x.song.mood, Mood.want(night)) == 1) fit++; ok(!x.song.mood.contains("intense"), "Night에 격렬함 없음"); }
+        ok(fit >= all1 - 1, "분위기 맞는 곡 " + fit + "/" + all1);
+        ok(Mood.names(Arrays.asList("calm", "wistful")).equals("차분함, 그리움"), "이름");
+        String qq = Mood.ask(tagged.subList(0, 3)); ok(qq.contains("responseSchema") && qq.contains("wistful") && !qq.contains("\"q0\""), "물음");
+        Map<Integer, String[]> an = Mood.answer("{\"candidates\":[{\"content\":{\"parts\":[{\"thought\":true,\"text\":\"x\"},{\"text\":\"[{\\\"n\\\":1,\\\"m\\\":[\\\"warm\\\",\\\"없는말\\\"],\\\"v\\\":\\\"no\\\"},{\\\"n\\\":2,\\\"m\\\":[],\\\"v\\\":\\\"unknown\\\"}]\"}]}}]}", 2);
+        ok(an.get(1)[0].equals("warm") && an.get(1)[1].equals("0") && an.get(2)[0].isEmpty(), "답 읽기");
+        // 웹 라디오 값 받기
+        List<Song> lib = new ArrayList<Song>(); String[] ps = {"/storage/emulated/0/Music/A/같은.mp3", "/storage/emulated/0/Music/B/같은.mp3", "/storage/emulated/0/Music/C/홀로.mp3", "/storage/emulated/0/Music/없음.mp3"};
+        for (int i = 0; i < 4; i++) { Song s = new Song(); s.path = ps[i]; s.size = 100 + i; lib.add(s); }
+        String decomposed = java.text.Normalizer.normalize("C/홀로.mp3", java.text.Normalizer.Form.NFD);
+        List<Song> gg = Merge.into(lib, Merge.HEAD + "\nB/같은.mp3\t101\t90\t-12.5\t3.1\twarm,calm\t0\nMusic/A/같은.mp3\t100\t70\t-15\t2\t-\t\n" + decomposed + "\t102\t\t\t\t\t1\n다른.mp3\t1\t90\t-1\t1\tcalm\t0");
+        ok(gg.size() == 3 && lib.get(1).bpm == 90 && lib.get(0).bpm == 70 && lib.get(0).mood == null && lib.get(1).mood.size() == 2 && lib.get(2).mood.isEmpty() && lib.get(2).inst == '1' && lib.get(3).bpm == 0, "값 붙이기 " + gg.size());
+        ok(Merge.into(lib, "아무 글") == null, "다른 파일");
+        // 양쪽 정렬
+        for (Show sh : new Show[]{night, drive}) for (Show.Talk tk : sh.talks) for (String s : tk.paras) for (int wd = 200; wd < 420; wd += 37) {
+            float[] cw = new float[s.length()]; for (int i = 0; i < cw.length; i++) { char ch = s.charAt(i); cw[i] = ch == ' ' ? 4 : ch < 256 ? 8 : 15; }
+            StringBuilder joined2 = new StringBuilder();
+            for (Lines.Line l : Lines.of(s, cw, wd, 17)) { joined2.append(s, l.start, l.end); ok(l.width <= wd + 0.01f, "넘침"); if (l.start > 0) ok(",.?!”’」…".indexOf(s.charAt(l.start)) < 0, "줄 첫머리 " + s.charAt(l.start)); if (!l.last && l.width > 0 && l.x.length > 5) ok(Math.abs(l.width - wd) < 0.1f || l.width < wd, "정렬"); }
+            ok(joined2.toString().replace(" ", "").equals(s.replace(" ", "")), "글자가 빠지지 않음");
+        }
+
         // 빠르기: 웹 라디오(tempo.js)로 잰 값과 견줌
         for (String f : z) {
             String[] q = f.split(":");

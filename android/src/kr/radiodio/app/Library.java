@@ -43,11 +43,14 @@ final class Library {
 
     /** 화면에서 자주 부르므로 기다리지 않는다 */
     static int[] count() { List<Song> a = songs; int n = 0; for (Song s : a) if (s.bpm != 0) n++; return new int[]{n, a.size()}; }
+    static int moods() { int n = 0; for (Song s : songs) if (s.mood != null) n++; return n; }
 
     private static void scan(Context c) {
         long t0 = System.currentTimeMillis();
         Map<String, String[]> known = new HashMap<String, String[]>();
         for (String l : lines(new File(c.getFilesDir(), "tracks.tsv"))) { String[] a = l.split("\t"); if (a.length == 5) known.put(a[0], a); }
+        Map<String, String[]> moods = new HashMap<String, String[]>();
+        for (String l : lines(new File(c.getFilesDir(), "moods.tsv"))) { String[] a = l.split("\t", -1); if (a.length == 3) moods.put(a[0], a); }
         List<Song> out = new ArrayList<Song>();
         Cursor q = null;
         try {
@@ -62,6 +65,8 @@ final class Library {
                 if (k != null && k[1].equals("" + s.size)) try {
                     s.bpm = Integer.parseInt(k[2]); s.rms = Double.parseDouble(k[3]); s.density = Double.parseDouble(k[4]);
                 } catch (NumberFormatException ignored) { s.bpm = 0; }
+                String[] m = moods.get(s.path.replace('\t', ' '));
+                if (m != null) { s.mood = Mood.list(m[1]); s.inst = m[2].isEmpty() ? '?' : m[2].charAt(0); }
                 out.add(s);
             }
         } catch (RuntimeException e) { Rec.add("곡 목록을 못 읽음: " + e); }
@@ -114,8 +119,67 @@ final class Library {
         Tempo t = null;
         try { t = decode(c, s); } catch (Exception ignored) { } catch (OutOfMemoryError ignored) { }
         if (t == null) s.bpm = -1; else { s.rms = t.rms; s.density = t.density; s.bpm = t.bpm; }
+        keep(c, s);
+    }
+
+    private static void keep(Context c, Song s) {
         append(c, "tracks.tsv", s.path.replace('\t', ' ') + "\t" + s.size + "\t" + s.bpm + "\t" + s.rms + "\t" + s.density);
     }
+
+    private static void keepMood(Context c, Song s) { append(c, "moods.tsv", s.path.replace('\t', ' ') + "\t" + Mood.csv(s.mood) + "\t" + s.inst); }
+
+    /** 웹 라디오가 재 둔 값을 받는다. {맞는 곡, 빠르기, 분위기}. 우리 파일이 아니면 null */
+    static int[] take(Context c, String text) {
+        List<Song> got = Merge.into(songs(c), text);
+        if (got == null) return null;
+        int b = 0, m = 0;
+        StringBuilder t = new StringBuilder(), o = new StringBuilder();
+        for (Song s : got) {
+            String p = s.path.replace('\t', ' ');
+            if (s.bpm > 0) { b++; t.append(t.length() > 0 ? "\n" : "").append(p).append('\t').append(s.size).append('\t').append(s.bpm).append('\t').append(s.rms).append('\t').append(s.density); }
+            if (s.mood != null) { m++; o.append(o.length() > 0 ? "\n" : "").append(p).append('\t').append(Mood.csv(s.mood)).append('\t').append(s.inst); }
+        }
+        if (b > 0) append(c, "tracks.tsv", t.toString());
+        if (m > 0) append(c, "moods.tsv", o.toString());
+        Rec.add("지금 라디오에서 받음: 맞는 곡 " + got.size() + ", 빠르기 " + b + ", 분위기 " + m);
+        return new int[]{got.size(), b, m};
+    }
+
+    private static volatile boolean tagging;
+    /** 분위기 묻기가 멈춘 까닭 */
+    static volatile String tagTrouble = "";
+
+    /** 분위기를 모르는 곡의 제목과 가수를 100곡씩 제미나이에 묻는다. 뒤에서 부를 것 */
+    static void tag(Context c, String key) {
+        synchronized (Library.class) { if (tagging || key.isEmpty()) return; tagging = true; }
+        tagTrouble = "";
+        int model = 0, fails = 0, done = 0;
+        try {
+            List<Song> left = new ArrayList<Song>();
+            for (Song s : songs(c)) if (s.mood == null) left.add(s);
+            while (!left.isEmpty()) {
+                List<Song> some = new ArrayList<Song>(left.subList(0, Math.min(100, left.size())));
+                try {
+                    Map<Integer, String[]> a = Mood.answer(Net.gemini(Mood.MODELS[model], key, Mood.ask(some)), some.size());
+                    for (int i = 0; i < some.size(); i++) {
+                        String[] r = a.get(i + 1);
+                        if (r != null) { some.get(i).mood = Mood.list(r[0]); some.get(i).inst = r[1].charAt(0); keepMood(c, some.get(i)); done++; }
+                    }
+                    left.subList(0, some.size()).clear(); fails = 0;
+                } catch (Net.Status e) {
+                    if ((e.code == 404 || e.code == 400) && !e.badKey && model < Mood.MODELS.length - 1) { model++; continue; }
+                    if (e.code >= 500 && ++fails < 4) { Thread.sleep(8000); continue; }
+                    tagTrouble = e.badKey || e.code == 401 || e.code == 403 ? "제미나이 키가 맞지 않아요" : e.code == 429 ? "오늘 제미나이 한도를 다 써서 다음에 이어서 해요" : "분위기 묻기가 멈췄어요(" + e.code + ")";
+                    break;
+                } catch (Exception e) { if (++fails > 2) { tagTrouble = "분위기 묻기가 멈췄어요. 앱을 다시 열면 이어서 해요"; Rec.add("분위기: " + e); break; } }
+                Thread.sleep(6000);
+            }
+        } catch (InterruptedException ignored) { }
+        finally { tagging = false; }
+        if (done > 0 || !tagTrouble.isEmpty()) Rec.add("분위기 " + done + "곡 새로 앎 · 모두 " + moods() + " " + tagTrouble);
+    }
+
+    static boolean tagging() { return tagging; }
 
     /** 곡 앞쪽 한 대목(60초)만 풀어서 잰다 */
     private static Tempo decode(Context c, Song s) throws Exception {

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0d1222">
+<title>Send songs · RADIODIO</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100svh;display:grid;align-content:center;gap:18px;padding:28px 24px;background:#0d1222;color:#efe8e1;font:17px/1.7 "Pretendard Variable",Pretendard,system-ui,sans-serif;text-align:justify}
+h1{margin:0;font-size:27px;line-height:1.2;color:#f6ead2}
+p{margin:0}
+button{min-height:54px;border:0;border-radius:99px;background:#f3a6a0;color:#14202a;font-family:inherit;font-size:17px;font-weight:600;cursor:pointer}
+button:disabled{opacity:.4}
+#say{color:#a7adc3;font-size:15px;min-height:3.4em}
+</style>
+</head>
+<body>
+<h1>Send songs</h1>
+<p id="count">곡 값을 읽는 중…</p>
+<button id="go" disabled>앱으로 보내기</button>
+<p id="say"></p>
+<script>
+const $ = id => document.getElementById(id), nn = n => n.toLocaleString('en-US');
+let file = null;
+// 이 폰의 라디오가 남겨 둔 빠르기와 분위기. 경로와 숫자만 담고 키나 음악은 담지 않는다
+function read() {
+  return new Promise((ok, no) => {
+    const q = indexedDB.open('nightradio');
+    q.onupgradeneeded = () => { q.transaction.abort(); no(new Error('empty')); };       // 아직 라디오를 쓴 적이 없으면 빈 저장소를 만들지 않는다
+    q.onerror = () => no(q.error);
+    q.onsuccess = () => {
+      const db = q.result, out = [];
+      if (!db.objectStoreNames.contains('tracks')) { db.close(); return no(new Error('empty')); }
+      const c = db.transaction('tracks').objectStore('tracks').openCursor();
+      c.onsuccess = () => { const r = c.result; if (r) { out.push([String(r.key), r.value]); r.continue(); } else { db.close(); ok(out); } };
+      c.onerror = () => no(c.error);
+    };
+  });
+}
+function line([key, t]) {
+  const p = key.split('|'), path = (p.length === 3 ? p[0] : key).replace(/[\t\r\n]/g, ' '), num = n => Number.isFinite(n) ? String(Math.round(n * 1000) / 1000) : '';
+  const beat = t.bpm > 0 && !t.err && Number.isFinite(t.rmsDb) && Number.isFinite(t.density);
+  return [path, t.size ?? p[1] ?? '', beat ? Math.round(t.bpm) : '', beat ? num(t.rmsDb) : '', beat ? num(t.density) : '', Array.isArray(t.mood) ? t.mood.join(',') : '-',
+    t.inst === true ? (t.inst2 || t.instMe ? '1' : '?') : t.inst === false ? '0' : '?'].join('\t');
+}
+read().then(all => {
+  const beat = all.filter(([, t]) => t.bpm > 0 && !t.err).length, mood = all.filter(([, t]) => Array.isArray(t.mood)).length;
+  if (!beat && !mood) throw new Error('empty');
+  $('count').textContent = `빠르기 ${nn(beat)}곡, 분위기 ${nn(mood)}곡`;
+  file = new File(['RADIODIO-SONGS-1\n' + all.map(line).join('\n') + '\n'], 'radiodio-songs.txt', {type: 'text/plain'});
+  $('go').disabled = false;
+}).catch(() => { $('count').textContent = '여기에는 남겨 둔 곡 값이 없어요. 평소 라디오를 듣는 크롬에서 열어 주세요.'; });
+$('go').onclick = async () => {
+  if (!navigator.canShare || !navigator.canShare({files: [file]})) { $('say').textContent = '이 브라우저에서는 보낼 수 없어요. 크롬에서 열어 주세요.'; return; }
+  try { await navigator.share({files: [file]}); $('say').textContent = '보냈어요.'; }
+  catch (e) { if (e.name !== 'AbortError') $('say').textContent = '보내지 못했어요. 한 번 더 눌러 주세요.'; }
+};
+</script>
+</body>
+</html>
