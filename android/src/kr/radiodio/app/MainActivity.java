@@ -259,7 +259,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
         radio = new LinearLayout(this); radio.setOrientation(LinearLayout.VERTICAL);
         radio.setPadding(0, dp(4), 0, dp(10));
         radio.addView(window(), lp(-1, 0, 1, 0));
-        radio.addView(wheel(), lp(-1, 0, 1.2f, dp(20)));
+        radio.addView(wheel(), lp(-1, 0, 1.45f, dp(18)));
         stage.addView(radio, new FrameLayout.LayoutParams(-1, -1));
         panel = new ScrollView(this); panel.setBackground(box(skin.screen, 18)); panel.setVisibility(View.GONE); panel.setVerticalScrollBarEnabled(false);
         inside = new LinearLayout(this); inside.setOrientation(LinearLayout.VERTICAL); inside.setPadding(dp(20), dp(20), dp(20), dp(20));
@@ -287,16 +287,16 @@ public final class MainActivity extends Activity implements Radio.Ui {
     /** 이야기와 곡이 나오는 화면 */
     private View window() {
         LinearLayout w = new LinearLayout(this);
-        w.setOrientation(LinearLayout.VERTICAL); w.setBackground(box(skin.screen, 18)); w.setPadding(dp(20), dp(18), dp(20), dp(14));
+        w.setOrientation(LinearLayout.VERTICAL); w.setBackground(box(skin.screen, 18)); w.setPadding(dp(20), dp(16), dp(20), dp(14));
         if (ch.equals("now")) w.addView(scenes(), lp(-1, dp(40), 0, -dp(10)));
-        label = text("", 14, skin.glow, bold); label.setSingleLine(); w.addView(label);
+        label = text("", 13, skin.glow, bold); label.setSingleLine(); w.addView(label);
         scroll = new ScrollView(this); scroll.setVerticalScrollBarEnabled(false); scroll.setVerticalFadingEdgeEnabled(true); scroll.setFadingEdgeLength(dp(20)); scroll.setFillViewport(true);
         scroll.setOnTouchListener(new View.OnTouchListener() { @Override public boolean onTouch(View v, MotionEvent e) { touched = System.currentTimeMillis(); return false; } });
         LinearLayout in = new LinearLayout(this); in.setOrientation(LinearLayout.VERTICAL); in.setGravity(Gravity.BOTTOM);
-        text = new Prose(this, 18, MOON, body, 1.7f, 0.6f); text.setPadding(0, dp(8), 0, dp(18)); in.addView(text, lp(-1, -2, 0, 0));
-        head = text("", 30, MOON, bold); head.setLineSpacing(0, 1.12f); in.addView(head);
-        artist = text("", 17, MUTE, body); artist.setPadding(0, dp(8), 0, 0); in.addView(artist);
-        mood = text("", 15, skin.glow, body); mood.setPadding(0, dp(12), 0, dp(12)); in.addView(mood);
+        text = new Prose(this, 16, MOON, body, 1.65f, 0.5f); text.setPadding(0, dp(6), 0, dp(16)); in.addView(text, lp(-1, -2, 0, 0));
+        head = text("", 26, MOON, bold); head.setLineSpacing(0, 1.12f); in.addView(head);
+        artist = text("", 15, MUTE, body); artist.setPadding(0, dp(7), 0, 0); in.addView(artist);
+        mood = text("", 14, skin.glow, body); mood.setPadding(0, dp(9), 0, dp(10)); in.addView(mood);
         scroll.addView(in, new FrameLayout.LayoutParams(-1, -2));
         w.addView(scroll, lp(-1, 0, 1, dp(4)));
         progress = new LinearLayout(this); progress.setBackground(box(Skin.mix(skin.screen, 0xffffffff, 0.14f), 2));
