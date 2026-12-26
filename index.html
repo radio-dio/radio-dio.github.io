@@ -485,6 +485,7 @@ const GAP_SONGS = 2;                   // 이야기와 이야기 사이에는 �
 // 12월 23일부터의 회: 멘트 다섯 번을 길게. 멘트 사이의 곡은 60분 하나, 75분 둘. 마지막 멘트 뒤는 두 곡까지(시간이 남아도 더 채우지 않는다)
 const deep = () => !!EP && CH !== 'space' && CH !== 'now' && !EP.talks.some(t => t.from);
 const TAIL = 2, gapSongs = () => { const L = +$('len').value; return L >= 75 ? 2 : 1; };
+const hasHi = () => !!EP && EP.talks.length > 1 && EP.talks[0].key === 'hi';     // 인사말이 따로 있는 회(12월 26일부터): 인사말 뒤에는 늘 한 곡
 function choose() {
   const pool = (st.sampleOnly ? [] : mine).filter(t => t.bpm && !t.err && t.dur >= 45 && t.dur <= 720), mode = $('tempo').value;   // 효과음·긴 모음 파일은 뺀다
   const mains = mode === 'fast' ? rank(pool.filter(t => t.bpm > HI), 122)
@@ -492,7 +493,7 @@ function choose() {
               : rank(pool.filter(t => t.bpm >= LO && t.bpm <= HI), 95);
   const slows = mode === 'slow' ? mains : rank(pool.filter(t => t.bpm < LO), 68, new Set(mains.slice(0, 12).map(who)));
   if (deep()) {
-    const night = CH === 'night', gaps = (night ? talkKeys().length : talkKeys().length - 1) * gapSongs(), nm = night ? gaps : gaps + TAIL, ns = night ? TAIL : 0;
+    const night = CH === 'night', hi = hasHi() ? 1 : 0, gaps = hi + (talkKeys().length - (night ? 0 : 1) - hi) * gapSongs(), nm = night ? gaps : gaps + TAIL, ns = night ? TAIL : 0;
     const down = a => a.sort((x, y) => y.bpm - x.bpm);     // Night는 방송 내내 조금씩 느려지게
     let m, sl;
     if (night && mode === 'slow') { const pick = down(slows.slice(0, nm + ns)), k = Math.max(0, pick.length - ns); m = pick.slice(0, k); sl = pick.slice(k); }
@@ -722,7 +723,8 @@ function build() {
   const inner = K ? Math.min(GAP_SONGS, Math.max(1, Math.floor((all.length - 1) / K))) : 0;
   // 새 꼴: 마지막 멘트 뒤에 두 곡을 남기고 나머지를 사이에 고르게(곡이 모자라면 앞쪽 사이부터)
   const end = Math.min(TAIL, Math.max(0, all.length - K)), mid = all.length - end;
-  const songsAfter = i => deep() ? (i < K ? Math.floor(mid / K) + (i < mid % K ? 1 : 0) : end) : CH !== 'space' ? base + (i < extra ? 1 : 0) : i < K ? inner : Math.max(0, all.length - inner * K);
+  const h = deep() && hasHi() && mid > 0 ? 1 : 0, KK = K - h, rest = mid - h;           // 인사말 뒤 한 곡을 먼저 떼어 둔다
+  const songsAfter = i => h ? (i === 0 ? 1 : i < K ? Math.floor(rest / KK) + (i - 1 < rest % KK ? 1 : 0) : end) : deep() ? (i < K ? Math.floor(mid / K) + (i < mid % K ? 1 : 0) : end) : CH !== 'space' ? base + (i < extra ? 1 : 0) : i < K ? inner : Math.max(0, all.length - inner * K);
   prog = [];
   let p = 0, n = 0;
   keys.forEach((key, i) => {
@@ -867,13 +869,13 @@ function saveSpot() {
   if (st.i < 0 || !EP || !prog.length) return;
   spotSaved = Date.now();
   const at = st.loaded === st.i ? Math.floor(audio.currentTime || 0) : 0;
-  store.set('spot-' + CH, JSON.stringify({v: 4, ch: CH, date: EP.date, len: $('len').value, tempo: $('tempo').value, i: st.i, at, when: Date.now(),
+  store.set('spot-' + CH, JSON.stringify({v: 5, ch: CH, date: EP.date, len: $('len').value, tempo: $('tempo').value, i: st.i, at, when: Date.now(),
     items: prog.map(x => x.kind === 'talk' ? ['t', x.key] : x.kind === 'sig' ? ['g', x.w] : ['s', x.t.sample ? '#' + x.t.file : x.t.key, x.mood, x.step ?? null, x.last ? 1 : 0])}));
 }
 const clearSpot = () => store.set('spot-' + CH, '');
 function spotProgram() {      // 남긴 순서를 지금 곡들로 되살림. 곡 하나라도 없으면 null
   let sp; try { sp = JSON.parse(store.get('spot-' + CH) || store.get('spot') || 'null'); } catch (e) { return null; }   // 'spot': 채널마다 나누기 전
-  if (!sp || !(sp.v >= (deep() ? 4 : CH === 'night' ? 3 : 2)) || sp.ch !== CH || !EP || sp.date !== EP.date || Date.now() - sp.when > SPOT_KEEP || !(sp.i >= 0 && sp.i < sp.items.length)) return null;
+  if (!sp || !(sp.v >= (hasHi() ? 5 : deep() ? 4 : CH === 'night' ? 3 : 2)) || sp.ch !== CH || !EP || sp.date !== EP.date || Date.now() - sp.when > SPOT_KEEP || !(sp.i >= 0 && sp.i < sp.items.length)) return null;
   const byKey = new Map(mine.map(t => [t.key, t])), p = [];
   let n = 0;
   for (const [k, key, mood, step, last] of sp.items) {
@@ -1690,6 +1692,9 @@ async function readyVoices(ep, ch) {                 // 대본과 글자 수까�
     const r = await fetch(`${VOICES}${ch}/${ep.date}.json?t=${Math.floor(Date.now() / 60000)}`, {signal: ctl.signal});
     const got = r.ok ? (await r.json()).talks : {}; clearTimeout(tm);
     let n = 0;
+    const [hi, first] = ep.talks;                    // 목소리에서 인사말을 아직(또는 끝내) 나누지 못했으면 첫 이야기와 이어서 튼다
+    if (hi.key === 'hi' && first && !got.hi && got[first.key] && got[first.key].chars === talkText(hi).length + 2 + talkText(first).length)
+      ep.talks.splice(0, 2, {...first, paras: hi.paras.concat(first.paras)});
     ep.talks.forEach(t => {
       const v = got[t.key];
       if (v && v.chars === talkText(t).length) { t.remote = true; t.url = `${VOICES}${ch}/${v.file}`; t.dur = v.seconds; n++; }

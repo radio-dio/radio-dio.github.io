@@ -5,7 +5,7 @@ name: RADIODIO 목소리
 on:
   push:
     branches: [main]
-    paths: ['episodes/*/2*.json', 'tools/voice.py', '.github/workflows/voice.yml']
+    paths: ['episodes/*/2*.json', 'tools/voice.py', 'tools/greet.py', '.github/workflows/voice.yml']
   schedule:
     - cron: '25 8 * * *'
     - cron: '40 10 * * *'
@@ -30,6 +30,23 @@ jobs:
       - name: 도구 설치
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
 
+      # 인사말이 끝나는 자리를 찾는 한국어 받아쓰기(tools/greet.py). 없어도 목소리는 만들어진다
+      - uses: actions/cache@v4
+        with:
+          path: ~/asr
+          key: zipformer-korean-2024-06-24
+      - name: 받아쓰기 준비
+        continue-on-error: true
+        run: |
+          python3 -m venv /tmp/py && /tmp/py/bin/pip install -q sherpa-onnx==2.0.4 numpy
+          M=sherpa-onnx-zipformer-korean-2024-06-24
+          if [ ! -f ~/asr/$M/tokens.txt ]; then
+            mkdir -p ~/asr && cd ~/asr
+            curl -fsSL --retry 3 -o /tmp/m.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$M.tar.bz2
+            echo "24bd409318f389cd2de0e295eb1acf91f4e8dfcc0d650490dd2a01f5b50d2c77  /tmp/m.tar.bz2" | sha256sum -c
+            tar xjf /tmp/m.tar.bz2 && rm $M/encoder-epoch-99-avg-1.onnx
+          fi
+
       - name: 지난 목소리 가져오기
         run: |
           mkdir -p /tmp/out
@@ -39,7 +56,9 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           VOICE_OUT: /tmp/out
-        run: python3 tools/voice.py
+        run: |
+          export ASR_DIR=~/asr/sherpa-onnx-zipformer-korean-2024-06-24
+          if [ -x /tmp/py/bin/python ]; then /tmp/py/bin/python tools/voice.py; else python3 tools/voice.py; fi
 
       - name: audio 브랜치에 올리기
         if: always()

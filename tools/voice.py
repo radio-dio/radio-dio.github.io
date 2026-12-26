@@ -4,9 +4,14 @@
 #   두 채널 다섯 꼭지씩 = 10번. 기본 모델의 하루 몫이 떨어지면 남은 꼭지는 가벼운 모델로 메워 그날 방송에 구멍이 없게 한다.
 # - 결과: OUT/<채널>/<날짜>-<꼭지>-<글 지문>.mp3 와 OUT/<채널>/<날짜>.json(앱이 읽는 목록). 꼭지 하나를 만들 때마다 목록을 다시 쓴다.
 # - 앱은 목록의 chars(글자 수)가 대본과 같을 때만 그 소리를 쓴다. 대본을 고치면 고친 꼭지만 다시 만든다.
+# - 인사말(hi)은 다음 꼭지와 한 번에 읽혀 요청 수를 늘리지 않고, 다 만든 소리를 둘로 나눈다(tools/greet.py).
+#   나눌 자리를 못 찾으면 붙은 채로 두고, 그때 앱은 인사말과 첫 이야기를 이어서 튼다.
 # - 최근 KEEP일치만 남긴다. audio 브랜치는 늘 커밋 하나로 덮어써서 저장소가 불어나지 않게 한다.
 import base64, datetime, glob, hashlib, json, os, re, struct, subprocess, sys, tempfile, time
 import urllib.error, urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import greet
 
 KEY = os.environ.get('GEMINI_API_KEY', '').strip()
 BASE = os.environ.get('GEMINI_BASE', 'https://generativelanguage.googleapis.com/v1beta').rstrip('/')
@@ -158,6 +163,32 @@ class Gemini:
         raise Day('두 모델 모두 오늘 몫을 다 씀')
 
 
+def units(talks):            # 한 번에 읽힐 묶음: 보통 꼭지 하나, 인사말은 다음 꼭지와 함께
+    out, i = [], 0
+    while i < len(talks):
+        n = 2 if talks[i]['key'] == 'hi' and i + 1 < len(talks) else 1
+        out.append(talks[i:i + n])
+        i += n
+    return out
+
+
+def split(whole, hi, rest, a, b):
+    """붙은 소리를 인사말 a와 첫 이야기 b로 나눈다. 못 나누면 False"""
+    try:
+        at = greet.find_cut(whole, hi, rest, seconds(whole))
+        if at is None:
+            return False
+        tidy = 'silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.15'
+        tail = 'areverse,silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.5,areverse'
+        enc = ['-ac', '1', '-ar', '24000', '-c:a', 'libmp3lame', '-b:a', '64k']
+        ff('-t', f'{at:.3f}', '-i', whole, '-af', tail, *enc, a)
+        ff('-ss', f'{at:.3f}', '-i', whole, '-af', tidy, *enc, b)
+        return seconds(a) > 2 and seconds(b) > 10
+    except Exception as e:
+        print(f'  인사말을 나누지 못함: {str(e)[:200]}', flush=True)
+        return False
+
+
 def main():
     now = datetime.datetime.now(KST).date()
     today = datetime.date.fromisoformat(os.environ['VOICE_TODAY']) if os.environ.get('VOICE_TODAY') else now
@@ -184,12 +215,33 @@ def main():
 
         def save():
             json.dump({'date': date, 'voice': VOICE, 'talks': new}, open(mf, 'w', encoding='utf-8'), ensure_ascii=False)
-        for t in ep['talks']:
-            text = text_of(t)
+        keep = set()
+        for u in units(ep['talks']):
+            t = u[-1]
+            text = '\n\n'.join(text_of(x) for x in u)
             name = f"{date}-{t['key']}-{print_of(ch, text)}.mp3"
             path = f'{OUT}/{ch}/{name}'
+            halves = [f"{date}-{x['key']}-{print_of(ch, text)}-{n}.mp3" for n, x in enumerate(u, 1)] if len(u) == 2 else []
+
+            def cut():       # 붙은 소리를 나눠 목록에 넣는다
+                a, b = (f'{OUT}/{ch}/{h}' for h in halves)
+                if not split(path, text_of(u[0]), text_of(t), a, b):
+                    return
+                m = new[t['key']]['model']
+                for x, h in zip(u, halves):
+                    new[x['key']] = {'file': h, 'seconds': round(seconds(f'{OUT}/{ch}/{h}'), 1), 'chars': u16(text_of(x)), 'model': m}
+            if halves and all((old.get(x['key']) or {}).get('file') == h and os.path.exists(f'{OUT}/{ch}/{h}') for x, h in zip(u, halves)):
+                for x in u:
+                    new[x['key']] = old[x['key']]
+                if os.path.exists(path):
+                    keep.add(name)
+                continue
             if (old.get(t['key']) or {}).get('file') == name and os.path.exists(path):
                 new[t['key']] = old[t['key']]
+                if halves:   # 전에 붙은 채로 만든 소리: 다시 읽히지 않고 나누기만. 이미 열려 있는 앱이 쓰고 있을 수 있어 원래 것도 둔다
+                    keep.add(name)
+                    cut()
+                    save()
                 continue
             if not KEY:
                 waiting = True
@@ -198,6 +250,8 @@ def main():
             try:
                 model = g.make(ch, text, path)
                 new[t['key']] = {'file': name, 'seconds': round(seconds(path), 1), 'chars': u16(text), 'model': model}
+                if halves:
+                    cut()
                 save()
                 print(f"  완료 {model} {new[t['key']]['seconds']}초", flush=True)
             except Stop as e:
@@ -210,7 +264,7 @@ def main():
             except Exception as e:
                 failed.append(f"{ch} {date} {t['key']}: {str(e)[:200]}")
         save()
-        used = {v['file'] for v in new.values()}
+        used = {v['file'] for v in new.values()} | keep
         for f in glob.glob(f'{OUT}/{ch}/{date}-*.mp3'):
             if os.path.basename(f) not in used:
                 os.remove(f)
