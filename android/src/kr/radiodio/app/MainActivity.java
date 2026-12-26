@@ -259,7 +259,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
         radio = new LinearLayout(this); radio.setOrientation(LinearLayout.VERTICAL);
         radio.setPadding(0, dp(4), 0, dp(10));
         radio.addView(window(), lp(-1, 0, 1, 0));
-        radio.addView(wheel(), lp(-1, 0, 1.06f, dp(20)));
+        radio.addView(wheel(), lp(-1, 0, 1.2f, dp(20)));
         stage.addView(radio, new FrameLayout.LayoutParams(-1, -1));
         panel = new ScrollView(this); panel.setBackground(box(skin.screen, 18)); panel.setVisibility(View.GONE); panel.setVerticalScrollBarEnabled(false);
         inside = new LinearLayout(this); inside.setOrientation(LinearLayout.VERTICAL); inside.setPadding(dp(20), dp(20), dp(20), dp(20));

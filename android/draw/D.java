@@ -7,7 +7,7 @@ public class D{static float S=2;static Font B,H,F;static Graphics2D g;
  static BufferedImage one(int sk,String ch,Show sh,Plan p,int at,int open){int W=384,HH=780;BufferedImage im=new BufferedImage((int)(W*S),(int)(HH*S),1);g=im.createGraphics();g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
   Skin s=new Skin(sk);box(s.body,0,0,W,HH,0);t("RADIODIO",F,28,s.ink,24,38);t("On air",H,13,s.ink,W-24-w("On air",H,13),34);box(s.dark?0xfff0545a:0xffc22b30,W-24-w("On air",H,13)-18,25,10,10,5);
   String[] tb={"Night","Drive","Space","Now"};box(s.screen,16,54,W-32,52,26);for(int k=0;k<4;k++){boolean o=tb[k].toLowerCase().equals(ch);if(o)box(s.glow,19+86.5f*k,57,86.5f,46,23);t(tb[k],H,15,o?0xff14202a:0xffa7adc3,19+86.5f*k+43.25f-w(tb[k],H,15)/2,85.5f);}
-  float top=116,bot=HH-12-62-2-16-8,st=bot-top,wh=(st-34)/2.06f,dh=wh*1.06f;if(open<0)top+=4;
+  float top=116,bot=HH-12-62-2-16-8,st=bot-top,wh=(st-34)/2.2f,dh=wh*1.2f;if(open<0)top+=4;
   android.graphics.Paint q=new android.graphics.Paint();android.graphics.Canvas c=new android.graphics.Canvas(g);
   if(open<0){box(s.screen,16,top,W-32,wh,18);Plan.Item x=p.items.get(at);
    if(x.kind==Plan.TALK){t(x.label(),H,14,s.glow,36,top+31);g.setClip(new Rectangle2D.Float(0,(top+40)*S,W*S,(wh-54)*S));float y=top+48,z=18*S;Font f=B.deriveFont(z);int from=0,to=0,pi=1;String pp=x.talk.paras.get(1);from=0;to=Lines.sentence(pp,0,true);
