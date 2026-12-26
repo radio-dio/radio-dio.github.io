@@ -28,7 +28,13 @@ jobs:
           ref: main
 
       - name: 도구 설치
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+        run: |                      # 내려받는 곳이 가끔 멈춰서, 2분 넘게 걸리면 끊고 다시
+          for i in 1 2 3 4; do
+            command -v ffmpeg && command -v ffprobe && exit 0
+            sudo timeout -k 10 120 apt-get update -qq && sudo timeout -k 10 180 apt-get install -y -qq ffmpeg && exit 0
+            sudo dpkg --configure -a || true; sleep 5
+          done
+          exit 1
 
       # 인사말이 끝나는 자리를 찾는 한국어 받아쓰기(tools/greet.py). 없어도 목소리는 만들어진다
       - uses: actions/cache@v4
