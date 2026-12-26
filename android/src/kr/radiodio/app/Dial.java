@@ -64,7 +64,7 @@ final class Dial extends View {
                 turned = Math.max(-Art.SWEEP / 2 - a, Math.min(Art.SWEEP / 2 - a, turned + d));
                 hand = a + turned;
                 int i = n < 2 ? 0 : Math.max(0, Math.min(n - 1, Math.round((hand + Art.SWEEP / 2) / Art.SWEEP * (n - 1))));
-                if (i != (aim >= 0 ? aim : from)) { performHapticFeedback(4); if (pick != null) pick.aim(i); }      // 4 = 한 칸 넘어가는 톡
+                if (i != (aim >= 0 ? aim : from)) { Buzz.tick(getContext()); if (pick != null) pick.aim(i); }
                 aim = i;
                 invalidate();
                 return true;

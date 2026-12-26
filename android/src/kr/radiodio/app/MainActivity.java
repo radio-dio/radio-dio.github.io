@@ -80,7 +80,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
         if (Radio.me != null && Radio.me.plan != null && !ch.equals(Radio.me.ch)) { ch = Radio.me.ch; build(); }
         boolean m = Library.allowed(this), n = checkSelfPermission(NOTE) == PackageManager.PERMISSION_GRANTED;
         boolean asked = Station.prefs(this).getBoolean("asked", false);
-        Rec.add("앱 엶 · 음악 허용 " + (m ? "됨" : "안 됨") + " · 알림 허용 " + (n ? "됨" : "안 됨"));
+        Rec.add("앱 엶 · 음악 허용 " + (m ? "됨" : "안 됨") + " · 알림 허용 " + (n ? "됨" : "안 됨") + " · " + Buzz.about(this));
         if ((!m || !n) && !asked) { Station.prefs(this).edit().putBoolean("asked", true).apply(); requestPermissions(new String[]{Library.ALLOW, NOTE}, 1); }
         load(); changed(); measure(); tag();
     }
@@ -272,7 +272,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
             b.addView(knobs[i], lp(dp(62), dp(62), 0, 0));
             names[i] = text(MENU[i], 13, skin.ink, bold); b.addView(names[i], lp(-2, -2, 0, dp(2)));
             b.setContentDescription(MENU[i]);
-            b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { v.performHapticFeedback(1); open(opened == k ? -1 : k); } });
+            b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Buzz.tick(MainActivity.this); open(opened == k ? -1 : k); } });
             menu.addView(b, lp(0, -2, 1, 0));
         }
         all.addView(menu, lp(-1, -2, 0, dp(8)));
@@ -313,7 +313,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
         f.addView(dial, new FrameLayout.LayoutParams(-1, -1));
         play = new ImageView(this); play.setScaleType(ImageView.ScaleType.CENTER);
         play.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-            v.performHapticFeedback(1);
+            Buzz.tick(MainActivity.this);
             if (mine() && Radio.me.plan != null) { if (Radio.me.playing) Radio.me.pause("단추"); else Radio.me.resume(); }
             else if (!mine()) play(startAt);
         } });
@@ -391,6 +391,8 @@ public final class MainActivity extends Activity implements Radio.Ui {
             int on = 0;
             for (int i = 0; i < m.length; i++) if (m[i] == Radio.sleepMin) on = i;
             choose(new String[]{"Off", "15", "30", "45", "60"}, on, new Choice() { @Override public void pick(int i) { Radio.sleep(m[i]); } });
+            title("Touch", 22);
+            choose(new String[]{"Off", "Soft", "Strong"}, Buzz.level(this), new Choice() { @Override public void pick(int i) { Station.prefs(MainActivity.this).edit().putInt("buzz", i).apply(); Buzz.tick(MainActivity.this); } });
             title("Color", 22);
             colors();
         } else if (k == 1) music();
@@ -413,7 +415,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
                 f.addView(v, new FrameLayout.LayoutParams(dp(50), dp(50), Gravity.CENTER));
                 f.setContentDescription(Skin.NAMES[i]); f.setSelected(i == now);
                 f.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View w) {
-                    w.performHapticFeedback(1);
+                    Buzz.tick(MainActivity.this);
                     Station.prefs(MainActivity.this).edit().putInt("skin_" + ch, i).apply();
                     final int at = panel.getScrollY();
                     build(); changed();
