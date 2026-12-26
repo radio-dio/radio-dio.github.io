@@ -34,12 +34,12 @@ import java.util.Map;
 public final class MainActivity extends Activity implements Radio.Ui {
     private static final int INK = 0xffefe8e1, MUTE = 0xffa7adc3, MOON = Skin.CREAM;
     private static final String NOTE = "android.permission.POST_NOTIFICATIONS";
+    private static final String[] KEYS = {"night", "drive", "space", "now"}, SHOWS = {"Night", "Drive", "Space", "Now"};
     private static final String[] MENU = {"Time", "Music", "List", "Script"};
     private final Handler h = new Handler();
     private Typeface body, bold, flag;
     private TextView lamp, label, head, artist, mood, counts;
     private Prose text, state;
-    private TextView[] chs;
     private final Knob[] knobs = new Knob[4];
     private final TextView[] names = new TextView[4];
     private View bar, light;
@@ -51,7 +51,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
     private Skin skin;
     private String ch, shown = "", trouble = "";
     private boolean front, loading;
-    private int startAt, opened = -1, aimed = -1, from;
+    private int startAt, opened = -1, aimed = -1, from, tabAt = -1;
     private Plan part, partOf;
     private long touched;
     private volatile int run;
@@ -249,21 +249,17 @@ public final class MainActivity extends Activity implements Radio.Ui {
         lamp = text("Standby", 13, skin.ink, bold); plate.addView(lamp);
         all.addView(plate, lp(-1, -2, 0, 0));
 
-        LinearLayout tabs = row(); chs = new TextView[4];
-        final String[] keys = {"night", "drive", "space", "now"}, shows = {"Night", "Drive", "Space", "Now"};
-        for (int i = 0; i < 4; i++) {
-            final String c = keys[i]; boolean on = c.equals(ch);
-            chs[i] = tab(shows[i], 15);
-            chs[i].setTextColor(on ? skin.body : skin.ink); chs[i].setBackground(on ? box(skin.ink, 22) : null); chs[i].setSelected(on);
-            chs[i].setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { channel(c); } });
-            tabs.addView(chs[i], lp(0, -2, 1, 0));
-        }
-        all.addView(tabs, lp(-1, -2, 0, dp(10)));
+        TextView[] tabs = new TextView[4];
+        int now = 0;
+        for (int i = 0; i < 4; i++) { tabs[i] = tab(SHOWS[i], 15); if (KEYS[i].equals(ch)) now = i; }
+        all.addView(new Slide(this, tabs, tabAt < 0 ? now : tabAt, now, skin.screen, skin.glow, 0xff14202a, MUTE, new Slide.Pick() { @Override public void pick(int i) { channel(KEYS[i]); } }), lp(-1, dp(52), 0, dp(12)));
+        tabAt = now;
 
         FrameLayout stage = new FrameLayout(this);
         radio = new LinearLayout(this); radio.setOrientation(LinearLayout.VERTICAL);
+        radio.setPadding(0, dp(4), 0, dp(10));
         radio.addView(window(), lp(-1, 0, 1, 0));
-        radio.addView(wheel(), lp(-1, 0, 1.08f, dp(12)));
+        radio.addView(wheel(), lp(-1, 0, 1.06f, dp(20)));
         stage.addView(radio, new FrameLayout.LayoutParams(-1, -1));
         panel = new ScrollView(this); panel.setBackground(box(skin.screen, 18)); panel.setVisibility(View.GONE); panel.setVerticalScrollBarEnabled(false);
         inside = new LinearLayout(this); inside.setOrientation(LinearLayout.VERTICAL); inside.setPadding(dp(20), dp(20), dp(20), dp(20));

@@ -22,7 +22,7 @@ final class Dial extends View {
 
     Dial(Context c) { super(c); }
 
-    float size() { return Math.min(getWidth(), getHeight()); }
+    float size() { return Math.min(getWidth(), getHeight()) * 0.93f; }
 
     void show(Plan q, int i) {
         boolean same = q == plan && i == at;
