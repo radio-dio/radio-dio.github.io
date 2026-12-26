@@ -139,6 +139,7 @@ button.chip::after{content:'';position:absolute;inset:-9px 0}
     <button id="play" aria-label="재생"><svg viewBox="0 0 24 24" fill="currentColor"><path id="playIcon" d="M7 4.5v15l12.5-7.5z"/></svg></button>
     <button id="next" aria-label="다음 순서로"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5v14l9-7zM15 5h3v14h-3z"/></svg>다음</button>
   </div>
+  <button id="mineGo" class="btn fill" hidden>눌러서 내 음악으로 시작</button>
   <div id="state">화면을 꺼도 방송은 이어집니다.</div>
   <nav class="knobs" aria-label="메뉴">
     <button class="knob" aria-expanded="false" aria-controls="p-show"><b></b>Time</button>
@@ -167,6 +168,8 @@ select,input[type=number],input[type=password]{background:#0f1527;border:1px sol
 .btn:disabled{opacity:.5}
 .range{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}
 .range input{width:5.5em}
+#mineGo{flex:none;width:100%;min-height:52px;margin-top:10px;font-size:16px}
+#mineGo[hidden]{display:none}
 .picks{display:flex;flex-wrap:nowrap;gap:8px}
 .picks .btn{flex:1 1 0;min-width:0;padding:0 6px;white-space:nowrap;font-size:14px}
 .btn:disabled{opacity:.4}
@@ -406,7 +409,7 @@ const spaceCount = L => L >= 75 ? 3 : 2;      // Space: 한 편이 16~19분
 const talkKeys = () => { const L = +$('len').value; return !EP ? [] : CH === 'space' ? EP.order.slice(0, spaceCount(L)) : CH === 'drive' ? EP.talks.filter(t => (t.from || 0) <= L).map(t => t.key) : EP.talks.filter(t => t.key !== 'close' && (t.from || 0) <= L).map(t => t.key); };
 const talkSec = () => !EP ? 0 : (CH !== 'night' ? talkKeys() : talkKeys().concat('close')).reduce((a, k) => a + (TALK[k].dur || voiceMem[cacheKey(TALK[k])]?.dur || estimate(TALK[k].paras)) + 1.5, 0);
 
-/* ---------- 선곡 기준: 요즘 안 나온 곡 → 그날 이야기의 분위기 → 우연. 한 방송에 같은 가수는 되도록 한 번 ---------- */
+/* ---------- 선곡 기준: 요즘 안 나온 곡 → 그날 이야기의 분위기 → 요 며칠 안 나온 가수 → 우연. 한 방송에 같은 가수는 되도록 한 번 ---------- */
 const MOODS = {calm:'차분함', warm:'따뜻함', tender:'설렘', lonely:'쓸쓸함', wistful:'그리움', dreamy:'몽환', bright:'밝음', playful:'장난스러움', driving:'시원함', grand:'웅장함', intense:'격렬함'};
 const KIN = [['calm', 'warm', 'tender'], ['lonely', 'wistful', 'dreamy', 'calm'], ['bright', 'playful', 'driving'], ['grand', 'driving', 'intense']];
 const CORNER = {'Hello, Human': ['calm', 'dreamy'], 'Meet Cute': ['tender', 'warm'], 'Light-years': ['dreamy', 'calm'], 'Departures': ['warm', 'wistful'], 'Most Wanted': ['bright', 'warm'], 'One Question': ['calm', 'lonely'], 'To Be Continued': ['wistful', 'tender'],
@@ -425,17 +428,55 @@ function moodFit(t, want) {
   if (t.mood.some(m => want.includes(m))) return 1;
   return t.mood.some(m => KIN.some(g => g.includes(m) && want.some(w => g.includes(w)))) ? 0.5 : 0;
 }
+/* 가수마다 기회를 고르게: 곡이 많은 가수가 제비를 많이 뽑지 않도록, 가수마다 가장 어울리는 한 곡씩만 내세워 가수끼리 견준다.
+   요 며칠 나온 가수는 뒤로 미룬다. 이름이 조금 다르게 적힌 같은 가수(괄호 속 다른 글자 이름, feat.)는 하나로 본다 */
+const WHO_REST = 7 * 86400000;
+let whoOf = null, whoKey = null;
+function whoMap() {
+  if (whoKey === mine && whoOf && whoOf.n === mine.length) return whoOf;
+  const alias = new Map(), dirs = new Map(), hangul = x => /[가-힣]/.test(x), up = k => k.split('/').slice(0, -1).join('/');
+  mine.forEach(t => {
+    const m = (t.artist || '').match(/^([^()]+)\(([^()]+)\)\s*$/);
+    if (m && hangul(m[1]) !== hangul(m[2]) && plain(m[1]) && plain(m[2])) alias.set(plain(m[2]), plain(m[1]));
+    if (!plain(t.artist)) dirs.set(up(t.key), (dirs.get(up(t.key)) || 0) + 1);
+  });
+  whoKey = mine; whoOf = {n: mine.length, alias, dirs, up};
+  return whoOf;
+}
+function who(t) {
+  const w = whoMap(), main = (t.artist || '').split(/\s*(?:[,;]|\s(?:feat|ft)\b\.?|\((?:feat|ft|with)\b)/i)[0];
+  const a = plain(main.replace(/\([^()]*\)/g, '')) || plain(main);
+  if (a) return w.alias.get(a) || a;
+  const d = w.up(t.key || '');                       // 가수를 모르는 곡: 앨범만 한 폴더면 폴더를 가수로 본다
+  return d && w.dirs.get(d) <= 30 ? 'dir:' + d : 'key:' + t.key;
+}
+function lastHeard() {                               // 가수마다 가장 최근에 나온 때(Night·Drive와 Now를 함께)
+  whoOf = null; const m = new Map();
+  mine.forEach(t => { const at = Math.max(played[t.key] || 0, nowPlayed[t.key] || 0); if (at) { const w = who(t); if (at > (m.get(w) || 0)) m.set(w, at); } });
+  return m;
+}
+// rows: [{t, s: 우연을 뺀 점수, luck: 곡의 우연, rested, ago}]
+function fair(rows, luck, avoid) {
+  const heard = lastHeard(), now = Date.now(), by = new Map();
+  rows.forEach(o => { const w = who(o.t); if (!by.has(w)) by.set(w, []); by.get(w).push(o); });
+  const first = [], again = [];
+  by.forEach((a, w) => {
+    a.sort((x, y) => (y.rested - x.rested) || (x.rested ? y.s + y.luck - x.s - x.luck : y.ago - x.ago));
+    const late = 3 * Math.max(0, 1 - (now - (heard.get(w) || 0)) / WHO_REST), g = 1.2 * luck(w);
+    a.forEach((o, i) => { o.turn = i; o.f = o.s + g - late; (i || (avoid && avoid.has(w)) ? again : first).push(o); });
+  });
+  const cmp = (x, y) => (y.rested - x.rested) || (x.rested ? y.f - x.f : y.ago - x.ago);
+  first.sort(cmp); again.sort((x, y) => (x.turn - y.turn) || cmp(x, y));
+  return first.concat(again).map(o => o.t);
+}
 // 좋은 차례로 줄 세운다. 같은 회 안에서는 다시 짜도 차례가 같다
 function rank(list, center, avoid) {
   const want = wantMoods(), now = Date.now(), seed = `${EP && EP.date}|${CH}|`;
-  const rows = list.map(t => {
+  return fair(list.map(t => {
     const ago = now - (played[t.key] || 0), rested = ago > REST;
-    return {t, rested, ago, s: 2 * moodFit(t, want) + 1.2 * dice(seed + t.key) - Math.abs(t.bpm - center) / 60
+    return {t, rested, ago, luck: 1.2 * dice(seed + t.key), s: 2 * moodFit(t, want) - Math.abs(t.bpm - center) / 60
       - (t.density > 6.5 ? 0.8 : 0) - (CH === 'night' && (t.mood || []).includes('intense') ? 2 : 0)};
-  }).sort((a, b) => (b.rested - a.rested) || (a.rested ? b.s - a.s : b.ago - a.ago));
-  const seen = new Set(avoid || []), first = [], again = [];
-  rows.forEach(({t}) => { const a = (t.artist || '').trim().toLowerCase(); if (a && seen.has(a)) again.push(t); else { if (a) seen.add(a); first.push(t); } });
-  return first.concat(again);
+  }), w => dice(seed + 'who|' + w), avoid);
 }
 
 /* 앞의 2/3는 고른 템포(빠른·미드·느린), 뒤의 1/3은 느린 곡. 느린 템포를 고르면 처음부터 끝까지 느린 곡.
@@ -449,7 +490,7 @@ function choose() {
   const mains = mode === 'fast' ? rank(pool.filter(t => t.bpm > HI), 122)
               : mode === 'slow' ? rank(pool.filter(t => t.bpm < LO), 68)
               : rank(pool.filter(t => t.bpm >= LO && t.bpm <= HI), 95);
-  const slows = mode === 'slow' ? mains : rank(pool.filter(t => t.bpm < LO), 68, mains.slice(0, 12).map(t => (t.artist || '').trim().toLowerCase()).filter(Boolean));
+  const slows = mode === 'slow' ? mains : rank(pool.filter(t => t.bpm < LO), 68, new Set(mains.slice(0, 12).map(who)));
   if (deep()) {
     const night = CH === 'night', gaps = (night ? talkKeys().length : talkKeys().length - 1) * gapSongs(), nm = night ? gaps : gaps + TAIL, ns = night ? TAIL : 0;
     const down = a => a.sort((x, y) => y.bpm - x.bpm);     // Night는 방송 내내 조금씩 느려지게
@@ -564,8 +605,8 @@ function nowPick(n) {
     if (fit.length >= 8) list = fit; else nowNote = '날씨에 맞는 분위기의 곡이 아직 모자라 빠르기로 골랐어요.';
   }
   if (!list.length) return [];
-  const out = [], who = prog.slice(-4).map(x => plain(x.t.artist)), last = prog.length ? prog[prog.length - 1].t : null;
-  const now = Date.now(), score = t => 2 * moodFit(t, q.moods) + 1.2 * Math.random() - Math.abs(t.bpm - q.c) / 40 - (t.density > 6.5 && (scene === 'desk' || scene === 'sleep') ? 0.8 : 0)
+  const out = [], near = Math.min(12, Math.floor(new Set(list.map(who)).size / 2)), recent = prog.slice(-12).map(x => who(x.t)), last = prog.length ? prog[prog.length - 1].t : null;
+  const now = Date.now(), score = t => 2 * moodFit(t, q.moods) - Math.abs(t.bpm - q.c) / 40 - (t.density > 6.5 && (scene === 'desk' || scene === 'sleep') ? 0.8 : 0)
     - (now - (nowPlayed[t.key] || 0) < NOW_REST ? 2.5 : 0) - (scene !== 'workout' && !q.must && (t.mood || []).includes('intense') ? 1.5 : 0);
   let rows = [];
   while (out.length < n) {
@@ -573,10 +614,10 @@ function nowPick(n) {
       let free = list.filter(t => !nowUsed.has(t.key) && !out.includes(t));
       if (!free.length) { nowUsed.clear(); free = list.filter(t => list.length < 3 || t !== (out[out.length - 1] || last)); }    // 한 바퀴 다 돌았으면 처음부터
       if (!free.length) free = list;
-      rows = free.map(t => ({t, s: score(t)})).sort((a, b) => b.s - a.s).map(o => o.t);
+      rows = fair(free.map(t => ({t, s: score(t), luck: 1.2 * Math.random(), rested: true, ago: 0})), Math.random);
     }
-    let k = rows.findIndex(t => !t.artist || !who.slice(-4).includes(plain(t.artist))); if (k < 0) k = 0;       // 같은 가수가 붙지 않게
-    const t = rows.splice(k, 1)[0]; out.push(t); who.push(plain(t.artist)); nowUsed.add(t.key);
+    let k = near ? rows.findIndex(t => !recent.slice(-near).includes(who(t))) : 0; if (k < 0) k = 0;       // 앞의 열두 곡에 나온 가수는 피한다(가수가 적으면 그 절반까지)
+    const t = rows.splice(k, 1)[0]; out.push(t); recent.push(who(t)); nowUsed.add(t.key);
   }
   return scene === 'sleep' ? out.sort((a, b) => b.bpm - a.bpm) : out;
 }
@@ -1077,6 +1118,7 @@ let warned = null;                     // 목소리를 기다린다고 한 번 �
 $('play').addEventListener('click', async () => {
   if (!EP) return;
   if (wt) return waitPlay();
+  if (held) return startMine();                     // 허용을 기다리던 예고 방송
   if (st.playing) {
     st.playing = false; st.token++; quiet(); setPlayIcon(); mediaState('paused');
     saveSpot();
@@ -1103,7 +1145,8 @@ $('play').addEventListener('click', async () => {
   if (st.loaded === st.i) audio.play().then(() => { mediaState('playing'); note('다시 재생'); if (!tail) prefetch(st.i + 1); }, () => {}); else go(st.i);
 });
 $('next').addEventListener('click', () => {
-  if (wt) return air();                             // 기다리지 않고 바로 시작
+  if (held) return startMine();
+  if (wt) { if (needFolder()) { hold(); return startMine(); } return air(); }   // 기다리지 않고 바로 시작
   if (!st.playing) { st.playing = true; setPlayIcon(); }
   go(nextIdx());
 });
@@ -1224,6 +1267,7 @@ const pickButtons = () => {
   const wait = !!dir && dirPerm !== 'granted';
   $('reopen').disabled = !dir;
   $('reopen').classList.toggle('fill', wait); $('pickDir').classList.toggle('fill', !wait);
+  mineUI();
 };
 const KEEP = ['title', 'artist', 'bpm', 'rmsDb', 'density', 'dur', 'err', 'size', 'mtime', 'mood', 'inst', 'inst2', 'instMe'];
 const slim = o => Object.fromEntries(KEEP.filter(k => o[k] !== undefined).map(k => [k, o[k]]));
@@ -1231,7 +1275,7 @@ const slim = o => Object.fromEntries(KEEP.filter(k => o[k] !== undefined).map(k 
 $('pick').addEventListener('click', () => $('files').click());
 $('files').addEventListener('change', e => useFiles([...e.target.files].map(f => ({path: f.name, file: f})), false));
 $('dir').addEventListener('change', e => useFiles([...e.target.files].filter(f => AUDIO.test(f.name)).map(f => ({path: f.webkitRelativePath || f.name, file: f})), false));
-$('reopen').addEventListener('click', () => reopenDir(false));
+$('reopen').addEventListener('click', () => wt || held ? startMine() : reopenDir(false));
 $('pickDir').addEventListener('click', async () => {
   if (window.showDirectoryPicker) {
     try {
@@ -1737,9 +1781,33 @@ async function invite({ch, at, date}) {
   if (Date.now() - at > 4 * 3600000) return;         // 한참 지난 예고: 그 채널만 열어 둔다
   for (let k = 0; k < 40 && !libDone; k++) await new Promise(f => setTimeout(f, 200));   // 기억한 곡 목록을 읽을 때까지
   if (job !== inviteJob || CH !== ch || st.i >= 0) return;
+  note(`음악 ${dir ? dirPerm : '기억한 폴더 없음'} ${mine.length}곡`);
   dropStart(); arm(at);
 }
 const needFolder = () => !!dir && dirPerm !== 'granted';
+/* 크롬이 폴더 허용을 풀어 둔 날(작가 결정 2026-12-26): 견본 곡으로 넘어가지 않고, 누르면 허용을 묻고 내 음악으로 시작한다.
+   누르지 않으면 방송은 시작하지 않는다. 허용하지 않았으면 한 번 더 누를 때 견본 곡으로 */
+let held = false, declined = false;
+function mineUI() {
+  const on = held || (!!wt && needFolder());
+  $('mineGo').hidden = !on;
+  $('mineGo').textContent = declined ? '견본 곡으로 듣기' : wt && !held ? '눌러서 내 음악으로 듣기' : '눌러서 내 음악으로 시작';
+}
+function hold() {
+  wt = null; held = true; waitEl.pause(); mediaState('paused'); setPlayIcon(); note('폴더 허용을 기다림');
+  $('prog').style.width = 0;
+  openScreen('방송이 기다리고 있어요');
+  $('state').textContent = '크롬이 음악 폴더 허용을 다시 물어요. 위의 단추를 누르고 허용해 주세요.';
+  mineUI();
+}
+async function startMine() {
+  if (declined && held) { note('견본 곡으로 시작'); return begin(true); }
+  const ok = !needFolder() || await reopenDir(true);
+  note(ok ? '폴더 허용됨' : '폴더 허용 안 됨');
+  if (ok) { declined = false; if (held) return begin(false); mineUI(); if (wt) { waitScreen(); if (waitEl.paused) waitGo(); } return; }
+  if (held && !document.hidden) { declined = true; mineUI(); $('state').textContent = '폴더를 열지 못했어요. 한 번 더 누르면 견본 곡으로 들어요. 다른 폴더는 Music의 「폴더 선택」에서 골라요.'; }
+}
+$('mineGo').addEventListener('click', startMine);
 function arm(at) {
   wt = {at};
   if (at - Date.now() < 1500) return air();          // 늦게 누르면 바로 시작
@@ -1747,7 +1815,7 @@ function arm(at) {
   waitEl.volume = 1; waitEl.loop = left() > WAIT_SEC + 2; waitEl.src = 'signal/wait.mp3?v=3';
   waitEl.onloadedmetadata = () => { if (wt) waitEl.currentTime = Math.max(0, WAIT_SEC - left()); };   // 곡의 끝과 방송의 시작을 맞춘다
   if ('mediaSession' in navigator) { try { navigator.mediaSession.metadata = new MediaMetadata({title: EP.title, artist: `RADIODIO · ${clockOf(at)}`, album: 'RADIODIO'}); } catch (e) {} }
-  if (needFolder()) openPanel('p-music');
+  mineUI();
   waitGo();
 }
 function waitGo() {
@@ -1757,7 +1825,7 @@ function waitGo() {
 function waitScreen() {
   if (!wt) return;
   showSig({stop: ''}, ' ');
-  $('state').textContent = `${clockOf(wt.at)}에 시작해요.` + (needFolder() ? ' 그 전에 「폴더 다시 열기」를 누르면 폰의 음악으로 들어요.' : '');
+  $('state').textContent = `${clockOf(wt.at)}에 시작해요.` + (needFolder() ? ' 그 전에 위의 단추를 눌러 음악 폴더를 허용해 주세요.' : '');
   waitTick();
 }
 function waitTick() {
@@ -1772,12 +1840,16 @@ async function waitPlay() {                          // 기다리는 동안의 �
   endWait(); mediaState('paused'); standbyScreen();
   $('state').textContent = '기다리기를 멈췄어요. 재생을 누르면 바로 시작해요.';
 }
-function endWait() { if (!wt) return; wt = null; waitEl.pause(); setPlayIcon(); }
+function endWait() { held = declined = false; mineUI(); if (!wt) return; wt = null; waitEl.pause(); setPlayIcon(); mineUI(); }
 function air() {
   if (!wt) return;
+  if (needFolder()) return hold();
   note(`예고 방송 시작 ${((Date.now() - wt.at) / 1000).toFixed(1)}초`);
-  wt = null; airAt = Date.now();
-  if (needFolder()) { st.sampleOnly = true; build(); }   // 폴더 허용을 받지 못했으면 열 수 없는 곡 대신 견본 곡으로
+  begin(false);
+}
+function begin(sample) {
+  wt = null; held = declined = false; mineUI(); airAt = Date.now();
+  if (sample) { st.sampleOnly = true; build(); }     // 폴더를 허용하지 않고 듣겠다고 했을 때만
   st.mute = !attachVoices();
   st.playing = true; setPlayIcon();
   const m = +$('timer').value; if (m && !st.endAt) st.endAt = Date.now() + m * 60000;
