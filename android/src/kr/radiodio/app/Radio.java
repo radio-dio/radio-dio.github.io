@@ -1,0 +1,368 @@
+package kr.radiodio.app;
+
+import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.res.AssetFileDescriptor;
+import android.media.AudioAttributes;
+import android.media.AudioManager;
+import android.media.MediaMetadata;
+import android.media.MediaPlayer;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
+
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** 방송을 트는 서비스. 화면이 꺼지거나 앱을 닫아도 이어진다 */
+public final class Radio extends Service {
+    static final String AIR = "air", PLAY = "play", TOGGLE = "toggle", NEXT = "next", PREV = "prev";
+
+    interface Ui { void changed(); }
+
+    static Radio me;
+    static Ui ui;
+
+    /** 소리 하나. 둘을 번갈아 쓰며 겹쳐 넘긴다 */
+    private static final class Deck { MediaPlayer mp; int i; boolean done; }
+
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private final ExecutorService loader = Executors.newSingleThreadExecutor(), fetcher = Executors.newSingleThreadExecutor();
+    private MediaSession session;
+    private AudioManager am;
+    private PowerManager.WakeLock lock;
+    private Deck cur, nxt, tail;
+    private volatile int token;
+    private int fails, beat;
+    /** 남은 순서를 하나도 열 수 없음 */
+    private boolean dry;
+    private boolean ducked, resumeAfter, counted, gone, checked;
+    private long began, pausedAt;
+
+    String ch = "night", state = "";
+    Show show;
+    Plan plan;
+    int at = -1;
+    boolean playing, loading, auto;
+
+    @Override public IBinder onBind(Intent i) { return null; }
+
+    @Override public void onCreate() {
+        Rec.init(this);
+        me = this;
+        am = (AudioManager) getSystemService(AUDIO_SERVICE);
+        lock = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "radiodio:air");
+        lock.setReferenceCounted(false);
+        session = new MediaSession(this, "RADIODIO");
+        session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+        session.setCallback(new MediaSession.Callback() {
+            @Override public void onPlay() { resume(); }
+            @Override public void onPause() { pause("단추"); }
+            @Override public void onStop() { pause("단추"); }
+            @Override public void onSkipToNext() { skip(1); }
+            @Override public void onSkipToPrevious() { back(); }
+        }, h);
+        IntentFilter f = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+        f.addAction(Intent.ACTION_SCREEN_ON); f.addAction(Intent.ACTION_SCREEN_OFF);
+        registerReceiver(outside, f);
+    }
+
+    private final BroadcastReceiver outside = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) {
+        String a = i.getAction();
+        if (Intent.ACTION_SCREEN_OFF.equals(a)) Rec.add("화면 꺼짐");
+        else if (Intent.ACTION_SCREEN_ON.equals(a)) Rec.add("화면 켜짐" + (playing ? " · 재생 중 " + (at + 1) + "번 " + pos() / 1000 + "초" : ""));
+        else if (playing) pause("이어폰 빠짐");
+    } };
+
+    @Override public int onStartCommand(Intent i, int flags, int id) {
+        String a = i == null ? null : i.getAction();
+        try { Compat.foreground(this, Notes.AIR, note()); } catch (RuntimeException e) { Rec.add("앞에 서지 못함: " + e.getMessage()); }
+        if (AIR.equals(a)) air(i.getStringExtra("ch"), i.getBooleanExtra("test", false));
+        else if (PLAY.equals(a)) begin(i.getStringExtra("ch"), i.getIntExtra("at", 0));
+        else if (loading) { }
+        else if (plan == null) end("남은 방송 없음");
+        else if (TOGGLE.equals(a)) { if (playing) pause("단추"); else resume(); }
+        else if (NEXT.equals(a)) skip(1);
+        else if (PREV.equals(a)) back();
+        return START_NOT_STICKY;
+    }
+
+    /** 정한 시각. 통화 중이거나 다른 소리를 듣고 있으면 끼어들지 않는다 */
+    private void air(String c, boolean test) {
+        if (playing || loading) { Rec.add("이미 방송 중이라 알람은 넘김"); return; }
+        if (am.getMode() != AudioManager.MODE_NORMAL || am.isMusicActive()) {
+            Rec.add("다른 소리가 나고 있어 알림만 보냄(소리 상태 " + am.getMode() + ")");
+            Notes.invite(this, c, "방송 시간이에요. 누르면 시작해요");
+            if (plan == null) end("끼어들지 않음");
+            return;
+        }
+        auto = true; checked = false;
+        reset();
+        ch = c;
+        prepareShow(test ? null : Station.day(System.currentTimeMillis()), 0, 0);
+    }
+
+    private void begin(String c, int start) {
+        auto = false;
+        reset();
+        ch = c;
+        Station.Ready r = Station.peek(c);
+        if (r != null && r.plan != null && !r.plan.items.isEmpty()) take(r, start); else prepareShow(null, start, 0);
+    }
+
+    private void reset() {
+        token++;
+        h.removeCallbacks(tick);
+        free(cur); free(nxt); free(tail);
+        cur = nxt = tail = null;
+        plan = null; show = null; at = -1; playing = false; fails = 0;
+        loading = true;
+        lock.acquire(150 * 60000L);
+        say("방송을 준비하고 있어요");
+    }
+
+    private void prepareShow(final String want, final int start, final int turn) {
+        final int t = token;
+        loader.execute(new Runnable() { @Override public void run() {
+            Station.Ready r = null; String why = null;
+            try { r = Station.load(Radio.this, ch, want); } catch (Exception e) { why = String.valueOf(e.getMessage()); }
+            final Station.Ready got = r; final String no = why;
+            h.post(new Runnable() { @Override public void run() {
+                if (t != token || gone) return;
+                boolean old = got != null && want != null && !got.show.date.equals(want), empty = got != null && got.show.voiced() == 0;
+                if (got != null && !old && !empty && !got.plan.items.isEmpty()) { take(got, start); return; }
+                String w = got == null ? "불러오지 못함(" + no + ")" : old ? "오늘 회가 아직 없음" : empty ? "목소리가 아직 없음" : "틀 것이 없음";
+                Rec.add(w + " · " + (turn + 1) + "번째");
+                if (turn < 2 && auto) {
+                    h.postDelayed(new Runnable() { @Override public void run() { if (t == token && !gone) prepareShow(want, start, turn + 1); } }, turn == 0 ? 10000 : 30000);
+                    return;
+                }
+                if (auto) Notes.invite(Radio.this, ch, old || empty ? "오늘 방송이 아직 준비되지 않았어요" : "인터넷이 이어지지 않아 시작하지 못했어요");
+                end(w);
+            } });
+        } });
+    }
+
+    private void take(Station.Ready r, int start) {
+        show = r.show; plan = r.plan;
+        began = System.currentTimeMillis();
+        int f = am.requestAudioFocus(focus, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+        int n = 0;
+        for (Plan.Item x : plan.items) if (x.kind == Plan.SONG) n++;
+        Rec.add("방송 시작 " + ch + " " + show.date + (auto ? " · 저절로" : " · 직접") + " · 순서 " + plan.items.size() + ", 곡 " + n + (plan.shortOfSongs ? "(모자람)" : "") + ", 이야기 " + show.voiced() + "/" + show.talks.size()
+            + " · 음악 허용 " + (Library.allowed(this) ? "됨" : "안 됨") + " · 소리 차례 " + (f == AudioManager.AUDIOFOCUS_REQUEST_GRANTED ? "받음" : "거절됨") + " · 음량 " + am.getStreamVolume(AudioManager.STREAM_MUSIC) + "/" + am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+        session.setActive(true);
+        final Show s = show; final int t = token;
+        fetcher.execute(new Runnable() { @Override public void run() {        // 목소리를 미리 받아 두어 도중에 인터넷이 끊겨도 이어지게
+            for (Show.Talk k : s.talks) if (k.url != null && t == token) try { Net.voice(Radio.this, k.url); } catch (Exception e) { Rec.add("목소리 미리 받기 실패: " + e.getMessage()); }
+        } });
+        go(Math.max(0, Math.min(start, plan.items.size() - 1)), false);
+    }
+
+    /* ---------- 틀기 ---------- */
+    private Deck open(int i) throws Exception {
+        Plan.Item x = plan.items.get(i);
+        MediaPlayer m = new MediaPlayer();
+        try {
+            m.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(x.kind == Plan.TALK ? AudioAttributes.CONTENT_TYPE_SPEECH : AudioAttributes.CONTENT_TYPE_MUSIC).build());
+            m.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
+            if (x.kind == Plan.TALK) m.setDataSource(Net.voice(this, x.talk.url).getPath());
+            else if (x.kind == Plan.SONG) m.setDataSource(this, Library.uri(x.song));
+            else {
+                boolean night = ch.equals("night");
+                AssetFileDescriptor a = getResources().openRawResourceFd(x.open ? (night ? R.raw.night_open : R.raw.drive_open) : (night ? R.raw.night_close : R.raw.drive_close));
+                m.setDataSource(a.getFileDescriptor(), a.getStartOffset(), a.getLength());
+                a.close();
+            }
+            m.prepare();
+        } catch (Exception e) { m.release(); throw e; }
+        final Deck d = new Deck();
+        d.mp = m; d.i = i;
+        m.setOnCompletionListener(new MediaPlayer.OnCompletionListener() { @Override public void onCompletion(MediaPlayer p) { h.post(new Runnable() { @Override public void run() { finished(d); } }); } });
+        m.setOnErrorListener(new MediaPlayer.OnErrorListener() { @Override public boolean onError(MediaPlayer p, final int a, final int b) {
+            h.post(new Runnable() { @Override public void run() { Rec.add("재생 오류 " + (d.i + 1) + "번 " + a + "/" + b); if (d == cur) { d.done = true; skip(1); } else if (d == nxt) { free(nxt); nxt = null; } } });
+            return true;
+        } });
+        return d;
+    }
+
+    private void load(final int i, final boolean now) {
+        if (plan == null || i >= plan.items.size()) return;
+        final int t = token;
+        loader.execute(new Runnable() { @Override public void run() {
+            if (t != token) return;
+            Deck d = null; String why = null;
+            for (int k = 0; k < 3 && d == null && t == token; k++) try { d = open(i); } catch (Exception e) {
+                why = e.getClass().getSimpleName() + " " + e.getMessage();
+                if (plan == null || plan.items.get(i).kind != Plan.TALK) break;
+                try { Thread.sleep(3000); } catch (InterruptedException x) { break; }
+            }
+            final Deck got = d; final String no = why;
+            h.post(new Runnable() { @Override public void run() {
+                if (t != token || gone) { free(got); return; }
+                if (got == null) {
+                    Rec.add((i + 1) + "번을 열지 못함: " + no);
+                    if (++fails > 6) { end("여러 순서를 잇달아 열지 못함"); return; }
+                    if (i + 1 >= plan.items.size()) { if (now || cur == null || cur.done) end("끝"); else dry = true; return; }
+                    load(i + 1, now);
+                    return;
+                }
+                fails = 0;
+                if (now || cur == null || cur.done) start(got, false); else { free(nxt); nxt = got; }
+            } });
+        } });
+    }
+
+    void go(int i, boolean cross) {
+        if (plan == null) return;
+        if (i >= plan.items.size()) { end("끝"); return; }
+        if (nxt != null && nxt.i == i) { Deck d = nxt; nxt = null; start(d, cross); return; }
+        token++;
+        h.removeCallbacks(tick);
+        free(nxt); nxt = null; free(tail); tail = null; free(cur); cur = null;
+        at = i; loading = true; playing = false;
+        say("");
+        load(i, true);
+    }
+
+    private void start(Deck d, boolean cross) {
+        free(tail); tail = null;
+        if (cross && cur != null && !cur.done) tail = cur; else free(cur);
+        cur = d; at = d.i; loading = false; playing = true; counted = false; pausedAt = 0;
+        dry = false;
+        volume();
+        try { d.mp.start(); } catch (IllegalStateException e) { Rec.add("시작하지 못함 " + (at + 1) + "번"); d.done = true; go(at + 1, false); return; }
+        if (!lock.isHeld()) lock.acquire(150 * 60000L);
+        Rec.add((at + 1) + "/" + plan.items.size() + " 재생" + (cross ? " · 겹침" : ""));
+        if (auto && !checked) {
+            checked = true;
+            h.postDelayed(new Runnable() { @Override public void run() { if (!gone && playing) Rec.add("저절로 시작 3초 뒤: 소리 " + (am.isMusicActive() ? "나는 중" : "안 남") + ", 자리 " + pos() + "ms"); } }, 3000);
+        }
+        say("");
+        h.removeCallbacks(tick); h.post(tick);
+        load(at + 1, false);
+    }
+
+    private final Runnable tick = new Runnable() { @Override public void run() {
+        if (!playing || cur == null || plan == null) return;
+        int p = pos(), d = dur();
+        if (p > 30000 && !counted) { counted = true; Plan.Item x = plan.items.get(at); if (x.kind == Plan.SONG) mark(x.song); }
+        volume();
+        if (d > 0 && nxt != null && nxt.i > at && d - p <= Plan.lead(ch, plan.items.get(at), plan.items.get(nxt.i)) * 1000 && d - p > 0) { go(nxt.i, true); return; }
+        if (ui != null && ++beat % 5 == 0) ui.changed();
+        h.postDelayed(this, 200);
+    } };
+
+    private void mark(final Song s) { fetcher.execute(new Runnable() { @Override public void run() { Library.markPlayed(Radio.this, s); } }); }
+
+    private void volume() {
+        if (cur == null || plan == null) return;
+        Plan.Item x = plan.items.get(cur.i);
+        float v = Plan.gain(x) * (ducked ? 0.3f : 1);
+        if (x.kind == Plan.SONG && tail != null && plan.items.get(tail.i).kind == Plan.TALK) v *= 0.3f;
+        if (x.last) { double d = dur() / 1000.0, f = Math.min(25, d * 0.4), left = d - pos() / 1000.0; if (d > 0 && left < f) v *= Math.max(0, left / f); }
+        try { cur.mp.setVolume(v, v); if (tail != null) { float w = Plan.gain(plan.items.get(tail.i)) * (ducked ? 0.3f : 1); tail.mp.setVolume(w, w); } } catch (IllegalStateException ignored) { }
+    }
+
+    private void finished(Deck d) {
+        d.done = true;
+        if (d == tail) { free(tail); tail = null; volume(); return; }
+        if (d != cur || !playing) return;
+        if (nxt != null) go(nxt.i, false);
+        else if (dry || at + 1 >= plan.items.size()) end("끝");
+        else { loading = true; say("다음 순서를 불러오고 있어요"); Rec.add("다음 순서를 기다림"); }     // load()가 끝나면 이어 튼다
+    }
+
+    private static void free(Deck d) { if (d != null) try { d.mp.release(); } catch (RuntimeException ignored) { } }
+
+    int pos() { try { return cur == null ? 0 : cur.mp.getCurrentPosition(); } catch (IllegalStateException e) { return 0; } }
+    int dur() { try { return cur == null ? 0 : cur.mp.getDuration(); } catch (IllegalStateException e) { return 0; } }
+
+    /* ---------- 단추 ---------- */
+    void skip(int n) { if (plan != null) { fails = 0; go(at + n, false); } }
+
+    void back() {
+        if (plan == null) return;
+        if (cur != null && !cur.done && (pos() > 5000 || at == 0)) { cur.mp.seekTo(0); if (!playing) resume(); } else go(Math.max(0, at - 1), false);
+    }
+
+    void pause(String why) {
+        if (!playing || cur == null) return;
+        playing = false;
+        h.removeCallbacks(tick);
+        try { cur.mp.pause(); } catch (IllegalStateException ignored) { }
+        free(tail); tail = null;
+        pausedAt = System.currentTimeMillis();
+        Rec.add("멈춤(" + why + ") " + (at + 1) + "번 " + pos() / 1000 + "초");
+        final long p = pausedAt;
+        h.postDelayed(new Runnable() { @Override public void run() { if (!playing && pausedAt == p) end("오래 멈춰 있어 닫음"); } }, 60 * 60000L);
+        lock.release();
+        say("");
+    }
+
+    void resume() {
+        if (playing || cur == null || cur.done) return;
+        resumeAfter = false; pausedAt = 0;
+        am.requestAudioFocus(focus, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+        lock.acquire(150 * 60000L);
+        playing = true;
+        try { cur.mp.start(); } catch (IllegalStateException e) { go(at, false); return; }
+        Rec.add("다시 재생");
+        say("");
+        h.removeCallbacks(tick); h.post(tick);
+    }
+
+    private final AudioManager.OnAudioFocusChangeListener focus = new AudioManager.OnAudioFocusChangeListener() { @Override public void onAudioFocusChange(int c) {
+        if (c == AudioManager.AUDIOFOCUS_GAIN) { ducked = false; volume(); if (resumeAfter && !playing) resume(); resumeAfter = false; }
+        else if (c == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) { ducked = true; volume(); }
+        else if (playing) { boolean back = c == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT; pause(back ? "통화나 알림 소리" : "다른 앱의 소리"); resumeAfter = back; }
+        else if (c == AudioManager.AUDIOFOCUS_LOSS) resumeAfter = false;
+    } };
+
+    void end(String why) {
+        if (gone) return;
+        gone = true;
+        Rec.add("방송 끝(" + why + ")" + (began > 0 ? " · " + (System.currentTimeMillis() - began) / 60000 + "분" : ""));
+        stopForeground(true);
+        stopSelf();
+        if (me == this) me = null;
+        if (ui != null) ui.changed();
+    }
+
+    /** 화면, 알림, 잠금 화면을 지금 상태로 */
+    private void say(String s) {
+        state = s;
+        Plan.Item x = plan == null || at < 0 ? null : plan.items.get(at);
+        session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, x == null ? "RADIODIO" : x.label())
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, x != null && x.kind == Plan.SONG && !x.song.artist.isEmpty() ? x.song.artist : "RADIODIO").build());
+        session.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
+            .setState(playing ? PlaybackState.STATE_PLAYING : loading ? PlaybackState.STATE_BUFFERING : PlaybackState.STATE_PAUSED, PlaybackState.PLAYBACK_POSITION_UNKNOWN, playing ? 1 : 0).build());
+        ((android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(Notes.AIR, note());
+        if (ui != null) ui.changed();
+    }
+
+    private android.app.Notification note() {
+        Plan.Item x = plan == null || at < 0 ? null : plan.items.get(at);
+        String name = ch.equals("drive") ? "Drive" : "Night";
+        return Notes.air(this, ch, x == null ? "RADIODIO " + name : x.label(), x == null ? "방송을 준비하고 있어요" : x.kind == Plan.SONG ? x.song.artist : name + " · " + show.corner, playing, session);
+    }
+
+    @Override public void onDestroy() {
+        gone = true; token++;
+        if (me == this) me = null;
+        h.removeCallbacksAndMessages(null);
+        try { unregisterReceiver(outside); } catch (RuntimeException ignored) { }
+        am.abandonAudioFocus(focus);
+        free(cur); free(nxt); free(tail);
+        session.release();
+        if (lock.isHeld()) lock.release();
+        loader.shutdownNow(); fetcher.shutdownNow();
+        if (ui != null) ui.changed();
+    }
+}

@@ -1,0 +1,176 @@
+package kr.radiodio.app;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** 방송 순서 짜기와 선곡. 웹 라디오와 같은 규칙(분위기 꼬리표만 아직 없음) */
+final class Plan {
+    static final int TALK = 0, SONG = 1, SIG = 2;
+    static final int SLOW = 0, MID = 1, FAST = 2;
+    static final int TAIL = 2;
+    private static final long DAY = 86400000L;
+
+    static final class Item {
+        int kind, no, step;
+        Show.Talk talk;
+        Song song;
+        boolean open, slow, last;
+
+        String label() { return kind == TALK ? talk.stop : kind == SONG ? song.title : open ? "Sign-on" : "Sign-off"; }
+        double sec() { return kind == TALK ? talk.sec : kind == SONG ? song.sec : 15; }
+    }
+
+    final List<Item> items = new ArrayList<Item>();
+    int songs;
+    boolean shortOfSongs;
+
+    double sec() { double s = 0; for (Item x : items) s += x.sec(); return s; }
+
+    static double dice(String s) {
+        int h = (int) 2166136261L;
+        for (int i = 0; i < s.length(); i++) h = (h ^ s.charAt(i)) * 16777619;
+        h ^= h >>> 15; h *= (int) 2246822507L; h ^= h >>> 13;
+        return (h & 0xffffffffL) / 4294967296.0;
+    }
+
+    static int feel(Song s) { return s.bpm < 80 ? SLOW : s.bpm <= 110 ? MID : FAST; }
+
+    private static final class Row { Song s; double f, base; long ago; boolean rested; int turn; }
+
+    /** 두 주 안에 튼 곡은 쉬고, 가수마다 한 곡씩 내세워 가수끼리 견준다 */
+    static List<Song> rank(List<Song> all, int feel, final Map<String, Long> played, String seed, boolean night, Set<String> avoid, long now) {
+        int center = feel == SLOW ? 68 : feel == MID ? 95 : 122;
+        Map<String, Long> heard = new HashMap<String, Long>();
+        for (Song s : all) {
+            Long at = played.get(s.path);
+            if (at != null) { String w = Names.who(s); Long b = heard.get(w); if (b == null || at > b) heard.put(w, at); }
+        }
+        Map<String, List<Row>> by = new HashMap<String, List<Row>>();
+        for (Song s : all) {
+            if (s.bpm <= 0 || feel(s) != feel) continue;
+            Row r = new Row();
+            Long at = played.get(s.path);
+            r.s = s; r.ago = at == null ? now : now - at; r.rested = r.ago > 14 * DAY;
+            r.base = -Math.abs(s.bpm - center) / 60.0 - (s.density > 6.5 ? 0.8 : 0) + 1.2 * dice(seed + s.path);
+            String w = Names.who(s);
+            if (!by.containsKey(w)) by.put(w, new ArrayList<Row>());
+            by.get(w).add(r);
+        }
+        List<Row> first = new ArrayList<Row>(), again = new ArrayList<Row>();
+        for (Map.Entry<String, List<Row>> e : by.entrySet()) {
+            for (Row r : e.getValue()) r.f = r.base;
+            Collections.sort(e.getValue(), BEST);
+            Long h = heard.get(e.getKey());
+            double late = h == null ? 0 : 3 * Math.max(0, 1 - (now - h) / (7.0 * DAY)), g = 1.2 * dice(seed + "who|" + e.getKey());
+            int i = 0;
+            for (Row r : e.getValue()) {
+                r.turn = i++; r.f = r.base + g - late;
+                (r.turn > 0 || (avoid != null && avoid.contains(e.getKey())) ? again : first).add(r);
+            }
+        }
+        Collections.sort(first, BEST);
+        Collections.sort(again, new Comparator<Row>() { @Override public int compare(Row a, Row b) { return a.turn != b.turn ? a.turn - b.turn : BEST.compare(a, b); } });
+        List<Song> out = new ArrayList<Song>();
+        for (Row r : first) out.add(r.s);
+        for (Row r : again) out.add(r.s);
+        return out;
+    }
+
+    private static final Comparator<Row> BEST = new Comparator<Row>() { @Override public int compare(Row a, Row b) {
+        if (a.rested != b.rested) return a.rested ? -1 : 1;
+        int c = a.rested ? Double.compare(b.f, a.f) : Long.compare(b.ago, a.ago);
+        return c != 0 ? c : a.s.path.compareTo(b.s.path);
+    } };
+
+    private static final Comparator<Song> FASTER = new Comparator<Song>() { @Override public int compare(Song a, Song b) { return b.bpm - a.bpm; } };
+
+    /** all: 폰의 곡(안 잰 곡 포함). minutes: 60 또는 75 */
+    static Plan of(Show show, List<Song> all, int tempo, int minutes, Map<String, Long> played, long now) {
+        boolean night = show.ch.equals("night");
+        List<Show.Talk> talks = new ArrayList<Show.Talk>();
+        for (Show.Talk t : show.talks) if (t.url != null) talks.add(t);
+        int per = minutes >= 75 ? 2 : 1, n = talks.size(), h = n > 1 && talks.get(0).key.equals("hi") ? 1 : 0;
+        int gaps = n == 0 ? 6 : h + (n - 1 - h) * per, main = night ? gaps : gaps + TAIL, slow = night ? TAIL : 0;
+        String seed = show.date + "|" + show.ch + "|";
+        List<Song> a = rank(all, tempo, played, seed, night, null, now), m = new ArrayList<Song>(), s = new ArrayList<Song>();
+        if (night && tempo == SLOW) {
+            List<Song> pick = new ArrayList<Song>(a.subList(0, Math.min(a.size(), main + slow)));
+            Collections.sort(pick, FASTER);
+            int k = Math.max(0, pick.size() - slow);
+            m.addAll(pick.subList(0, k)); s.addAll(pick.subList(k, pick.size()));
+        } else {
+            m.addAll(a.subList(0, Math.min(a.size(), main)));
+            if (night) {
+                Set<String> used = new HashSet<String>();
+                for (Song x : m) used.add(Names.who(x));
+                List<Song> b = rank(all, SLOW, played, seed, true, used, now);
+                s.addAll(b.subList(0, Math.min(b.size(), slow)));
+                Collections.sort(m, FASTER); Collections.sort(s, FASTER);
+            }
+        }
+        Plan p = new Plan();
+        p.shortOfSongs = m.size() < main || s.size() < slow;
+        // 잰 곡이 모자라면 아직 안 잰 곡으로 채운다(방송이 비지 않게)
+        if (p.shortOfSongs) {
+            Set<Song> used = new HashSet<Song>(m); used.addAll(s);
+            List<Song> rest = new ArrayList<Song>();
+            for (Song x : all) if (x.bpm == 0 && !used.contains(x)) rest.add(x);
+            final String sd = seed;
+            Collections.sort(rest, new Comparator<Song>() { @Override public int compare(Song x, Song y) { return Double.compare(dice(sd + x.path), dice(sd + y.path)); } });
+            int i = 0;
+            while (m.size() < main && i < rest.size()) m.add(rest.get(i++));
+            while (s.size() < slow && i < rest.size()) s.add(rest.get(i++));
+        }
+        List<Song> songs = new ArrayList<Song>(m); songs.addAll(s);
+        int end = Math.min(TAIL, Math.max(0, songs.size() - (n - 1))), mid = songs.size() - end, at = 0;
+        if (n == 0) { end = songs.size(); mid = 0; }
+        if (mid <= 0) h = 0;
+        int others = n - 1 - h, rest = mid - h;
+        for (int i = 0; i < n; i++) {
+            Item t = new Item(); t.kind = TALK; t.talk = talks.get(i); p.items.add(t);
+            int c = i == n - 1 ? end : h == 1 && i == 0 ? 1 : others <= 0 ? 0 : rest / others + (i - h < rest % others ? 1 : 0);
+            for (; c > 0 && at < songs.size(); c--) p.song(songs.get(at), at >= m.size(), ++at);
+        }
+        if (n == 0) while (at < songs.size()) p.song(songs.get(at), at >= m.size(), ++at);
+        p.songs = songs.size();
+        int lastTalk = -1;
+        for (int i = 0; i < p.items.size(); i++) if (p.items.get(i).kind == TALK) lastTalk = i;
+        if (night) {
+            int step = 0;
+            for (int i = lastTalk + 1; i < p.items.size(); i++) if (p.items.get(i).slow) p.items.get(i).step = step++;
+            Item e = p.items.isEmpty() ? null : p.items.get(p.items.size() - 1);
+            if (e != null && e.kind == SONG) e.last = true;
+        }
+        if (n > 0) {
+            Item c = new Item(); c.kind = SIG; p.items.add(lastTalk + 1, c);
+            Item o = new Item(); o.kind = SIG; o.open = true; p.items.add(0, o);
+        }
+        return p;
+    }
+
+    private void song(Song s, boolean slow, int no) {
+        Item x = new Item(); x.kind = SONG; x.song = s; x.slow = slow; x.no = no; items.add(x);
+    }
+
+    /** 앞 소리가 끝나기 몇 초 전에 다음 것을 겹쳐 트는지 */
+    static double lead(String ch, Item a, Item b) {
+        boolean night = ch.equals("night");
+        if (a.kind == SIG && b.kind == TALK) return night ? 3.6 : 3;
+        if (a.kind == TALK && b.kind == SIG) return night ? 3 : 2.4;
+        return 1;
+    }
+
+    /** 곡 크기 맞추기: 줄이기만 한다 */
+    static float gain(Item x) {
+        if (x.kind != SONG) return 1;
+        double g = Math.max(0.2, Math.min(1, Math.pow(10, (-21 - x.song.rms) / 20)));
+        if (x.slow) g *= Math.max(0.4, 1 - 0.12 * x.step);
+        return (float) g;
+    }
+}

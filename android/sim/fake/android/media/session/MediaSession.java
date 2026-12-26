@@ -1,0 +1,3 @@
+package android.media.session;
+import java.util.*;
+public class MediaSession{public static final int FLAG_HANDLES_MEDIA_BUTTONS=1,FLAG_HANDLES_TRANSPORT_CONTROLS=2;public static Callback cb;public static abstract class Callback{public void onPlay(){}public void onPause(){}public void onStop(){}public void onSkipToNext(){}public void onSkipToPrevious(){}}public MediaSession(android.content.Context c,String s){}public void setFlags(int i){}public void setCallback(Callback c,android.os.Handler h){cb=c;}public void setActive(boolean b){}public void setMetadata(android.media.MediaMetadata m){}public void setPlaybackState(PlaybackState p){}public void release(){}}
