@@ -151,6 +151,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
     private void toggleAuto(int i) {
         if (i == 2) {
             boolean on = Alarms.testAt(this) > System.currentTimeMillis();
+            if (!on && Radio.me != null) Radio.me.end("시험을 위해 닫음");      // 멈춰 둔 방송이 남아 있으면 진짜 시험이 되지 않는다
             Station.prefs(this).edit().putLong("test_at", on ? 0 : System.currentTimeMillis() + 10 * 60000L).putString("test_ch", ch).apply();
         } else {
             String c = i == 0 ? "drive" : "night";

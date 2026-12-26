@@ -110,6 +110,7 @@ final class Library {
     }
 
     static void measure(Context c, Song s) {
+        if (s.bpm != 0) return;
         Tempo t = null;
         try { t = decode(c, s); } catch (Exception ignored) { } catch (OutOfMemoryError ignored) { }
         if (t == null) s.bpm = -1; else { s.rms = t.rms; s.density = t.density; s.bpm = t.bpm; }

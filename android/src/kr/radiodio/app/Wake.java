@@ -12,7 +12,7 @@ public final class Wake extends BroadcastReceiver {
         if (a != null && a.startsWith(Alarms.FIRE)) {
             long at = i.getLongExtra("at", 0);
             String key = i.getStringExtra("key");
-            Rec.add("알람 " + key + " (" + (System.currentTimeMillis() - at) / 1000 + "초 늦음)");
+            Rec.add("알람 " + key + " (" + (System.currentTimeMillis() - at) / 1000 + "초 늦음) · 화면 " + (((android.os.PowerManager) c.getSystemService(Context.POWER_SERVICE)).isInteractive() ? "켜짐" : "꺼짐") + " · 앱 " + (Radio.me == null ? "쉬는 중" : "방송이 남아 있음"));
             if ("test".equals(key)) Station.prefs(c).edit().remove("test_at").apply();
             Intent s = new Intent(c, Radio.class).setAction(Radio.AIR).putExtra("ch", i.getStringExtra("ch")).putExtra("test", "test".equals(key));
             try { Compat.startService(c, s); } catch (RuntimeException e) {

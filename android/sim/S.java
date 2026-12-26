@@ -30,9 +30,9 @@ public class S{ static int n; static void ok(boolean b,String s){if(!b){for(Stri
   // 단추와 소리 양보
   fresh();r.onStartCommand(new Intent(Radio.PLAY).put("ch","night"),0,1);run(30000);ok(r.playing&&r.at==1,"인사말 "+r.at);
   Context.am.l.onAudioFocusChange(-2);run(5000);ok(!r.playing&&!MediaPlayer.any(),"통화가 오면 멈춤");Context.am.l.onAudioFocusChange(1);run(1000);ok(r.playing,"끝나면 이어서");
-  int p=r.pos();r.pause("단추");run(60000);ok(Math.abs(r.pos()-p)<200&&!PowerManager.last.held,"멈춤 자리");r.resume();run(1000);ok(r.playing,"다시");
+  int p=r.pos();r.pause("단추");run(60000);ok(Math.abs(r.pos()-p)<200&&!PowerManager.last.held,"멈춤 자리");r.resume();run(1000);ok(r.playing,"다시");ok(android.app.AlarmManager.at==-1,"다시 틀면 닫지 않음");r.onStartCommand(new Intent(Radio.IDLE),0,3);ok(r.playing&&!r.stopped,"재생 중에는 닫지 않음");
   r.skip(1);run(1000);ok(r.at==2&&r.playing,"다음");r.back();run(1000);ok(r.at==1,"이전 "+r.at);run(8000);r.back();run(500);ok(r.at==1&&r.pos()<1000,"처음부터");
   r.go(5,false);r.go(8,false);r.go(3,false);run(2000);int c=0;for(MediaPlayer m:MediaPlayer.live)if(m.on())c++;ok(r.at==3&&c==1&&r.playing,"잇달아 옮기기 "+r.at+" "+c);
   r.onStartCommand(air("drive"),0,2);run(500);ok(r.at==3&&r.playing&&Notes.sent.isEmpty(),"방송 중 알람은 넘김");
-  Context.am.l.onAudioFocusChange(-1);run(500);ok(!r.playing,"다른 앱이 가져감");run(61*60000L);ok(r.stopped,"한 시간 멈추면 닫음");r.onDestroy();ok(MediaPlayer.live.isEmpty(),"정리");
+  Context.am.l.onAudioFocusChange(-1);run(500);ok(!r.playing,"다른 앱이 가져감");ok(android.app.AlarmManager.at==Handler.now-500+3600000||android.app.AlarmManager.at>Handler.now+3500000,"닫을 때를 맞춤");r.onStartCommand(new Intent(Radio.IDLE),0,3);ok(r.stopped,"한 시간 멈추면 닫음");r.onDestroy();ok(MediaPlayer.live.isEmpty(),"정리");
   System.out.println("재생 시험 "+n+"항목 통과");System.exit(0);}}
