@@ -30,6 +30,11 @@ public final class Radio extends Service {
     static Ui ui;
     /** 시작하지 못한 까닭. 화면이 읽고 지운다 */
     static String trouble = "";
+    /** 잠들기 타이머(분). 방송이 나오는 동안에만 간다 */
+    static int sleepMin;
+    static long sleepAt;
+
+    static void sleep(int min) { sleepMin = min; sleepAt = 0; if (me != null) me.volume(); }
 
     /** 소리 하나. 둘을 번갈아 쓰며 겹쳐 넘긴다 */
     private static final class Deck { MediaPlayer mp; int i; boolean done; }
@@ -237,6 +242,9 @@ public final class Radio extends Service {
     private final Runnable tick = new Runnable() { @Override public void run() {
         if (!playing || cur == null || plan == null) return;
         int p = pos(), d = dur();
+        long clock = android.os.SystemClock.elapsedRealtime();
+        if (sleepMin > 0 && sleepAt == 0) sleepAt = clock + sleepMin * 60000L;
+        if (sleepMin > 0 && clock >= sleepAt) { sleepMin = 0; sleepAt = 0; pause("잠들기 타이머"); return; }
         if (p > 30000 && !counted) { counted = true; Plan.Item x = plan.items.get(at); if (x.kind == Plan.SONG) mark(x.song); }
         volume();
         if (d > 0 && nxt != null && nxt.i > at && d - p <= Plan.lead(ch, plan.items.get(at), plan.items.get(nxt.i)) * 1000 && d - p > 0) { go(nxt.i, true); return; }
@@ -251,6 +259,7 @@ public final class Radio extends Service {
         Plan.Item x = plan.items.get(cur.i);
         float v = Plan.gain(x) * (ducked ? 0.3f : 1);
         if (x.kind == Plan.SONG && tail != null && plan.items.get(tail.i).kind == Plan.TALK) v *= 0.3f;
+        if (sleepAt > 0) v *= Math.max(0, Math.min(1, (sleepAt - android.os.SystemClock.elapsedRealtime()) / 30000f));
         if (x.last) { double d = dur() / 1000.0, f = Math.min(25, d * 0.4), left = d - pos() / 1000.0; if (d > 0 && left < f) v *= Math.max(0, left / f); }
         try { cur.mp.setVolume(v, v); if (tail != null) { float w = Plan.gain(plan.items.get(tail.i)) * (ducked ? 0.3f : 1); tail.mp.setVolume(w, w); } } catch (IllegalStateException ignored) { }
     }

@@ -87,6 +87,9 @@ public class T {
         List<Song> gg = Merge.into(lib, Merge.HEAD + "\nB/같은.mp3\t101\t90\t-12.5\t3.1\twarm,calm\t0\nMusic/A/같은.mp3\t100\t70\t-15\t2\t-\t\n" + decomposed + "\t102\t\t\t\t\t1\n다른.mp3\t1\t90\t-1\t1\tcalm\t0");
         ok(gg.size() == 3 && lib.get(1).bpm == 90 && lib.get(0).bpm == 70 && lib.get(0).mood == null && lib.get(1).mood.size() == 2 && lib.get(2).mood.isEmpty() && lib.get(2).inst == '1' && lib.get(3).bpm == 0, "값 붙이기 " + gg.size());
         ok(Merge.into(lib, "아무 글") == null, "다른 파일");
+        // 몸통 색: 글자와 화면 속 글자가 모두 읽히는지
+        for (int i = 0; i < Skin.COUNT; i++) { Skin k = new Skin(i); ok(Skin.contrast(k.body, k.ink) > 4.5, "몸통 글자 " + i + " " + Skin.contrast(k.body, k.ink)); ok(Skin.contrast(k.screen, k.glow) > 4.5 && Skin.contrast(k.screen, 0xffa7adc3) > 4.5 && Skin.contrast(k.glow, 0xff14202a) > 4.5 && Skin.contrast(k.glow, 0xff2a1416) > 4.5, "화면 글자 " + i); }
+        ok(Lines.sentence("하나. 둘이에요? 셋", 6, false) == 4 && Lines.sentence("하나. 둘이에요? 셋", 6, true) == 9 && Lines.sentence("3.5도예요. 넷", 0, true) == 7, "문장 나누기");
         // 양쪽 정렬
         for (Show sh : new Show[]{night, drive}) for (Show.Talk tk : sh.talks) for (String s : tk.paras) for (int wd = 200; wd < 420; wd += 37) {
             float[] cw = new float[s.length()]; for (int i = 0; i < cw.length; i++) { char ch = s.charAt(i); cw[i] = ch == ' ' ? 4 : ch < 256 ? 8 : 15; }

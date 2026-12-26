@@ -2,15 +2,12 @@ package kr.radiodio.app;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -20,8 +17,8 @@ import android.os.Process;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
-import android.view.Window;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -33,21 +30,27 @@ import java.util.List;
 import java.util.Locale;
 
 public final class MainActivity extends Activity implements Radio.Ui {
-    private static final int INK = 0xffefe8e1, MUTE = 0xffa7adc3, MOON = 0xfff6ead2, LINE = 0xff2c385c;
+    private static final int INK = 0xffefe8e1, MUTE = 0xffa7adc3, MOON = Skin.CREAM;
     private static final String NOTE = "android.permission.POST_NOTIFICATIONS";
+    private static final String[] MENU = {"Time", "Music", "List", "Script"};
     private final Handler h = new Handler();
     private Typeface body, bold, flag;
-    private TextView lamp, sub, label, head, artist, allow, counts;
+    private TextView lamp, label, head, artist, mood, counts;
     private Prose text, state;
-    private TextView[] chs, tempos, lens;
-    private View bar;
+    private TextView[] chs;
+    private final Knob[] knobs = new Knob[4];
+    private final TextView[] names = new TextView[4];
+    private View bar, light;
     private ImageView play;
-    private ScrollView scroll;
+    private ScrollView scroll, panel;
+    private LinearLayout progress, radio, inside;
+    private EditText keyBox;
     private Dial dial;
-    private LinearLayout progress;
+    private Skin skin;
     private String ch, shown = "", trouble = "";
     private boolean front, loading;
-    private int startAt;
+    private int startAt, opened = -1, aimed = -1;
+    private long touched;
     private volatile int run;
 
     @Override protected void onCreate(Bundle b) {
@@ -57,7 +60,6 @@ public final class MainActivity extends Activity implements Radio.Ui {
         body = Typeface.createFromAsset(getAssets(), "body.otf");
         bold = Typeface.createFromAsset(getAssets(), "bold.otf");
         flag = Typeface.createFromAsset(getAssets(), "flag.ttf");
-        getWindow().setStatusBarColor(0xff0d1222); getWindow().setNavigationBarColor(0xff0d1222);
         build();
         if (b == null) intent(getIntent());
     }
@@ -68,14 +70,14 @@ public final class MainActivity extends Activity implements Radio.Ui {
         if (Intent.ACTION_SEND.equals(i.getAction())) { Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM); i.setAction(null); if (u != null) receive(u); return; }
         String c = i.getStringExtra("ch");
         if (c == null) return;
-        if (!c.equals(ch)) { ch = c; startAt = 0; Station.prefs(this).edit().putString("ch", c).apply(); }
+        if (!c.equals(ch)) { ch = c; startAt = 0; Station.prefs(this).edit().putString("ch", c).apply(); build(); }
         i.removeExtra("ch");
     }
 
     @Override protected void onResume() {
         super.onResume();
         front = true; Radio.ui = this;
-        if (Radio.me != null && Radio.me.plan != null) ch = Radio.me.ch;
+        if (Radio.me != null && Radio.me.plan != null && !ch.equals(Radio.me.ch)) { ch = Radio.me.ch; build(); }
         boolean m = Library.allowed(this), n = checkSelfPermission(NOTE) == PackageManager.PERMISSION_GRANTED;
         boolean asked = Station.prefs(this).getBoolean("asked", false);
         Rec.add("앱 엶 · 음악 허용 " + (m ? "됨" : "안 됨") + " · 알림 허용 " + (n ? "됨" : "안 됨"));
@@ -83,7 +85,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
         load(); changed(); measure(); tag();
     }
 
-    @Override protected void onPause() { super.onPause(); front = false; run++; if (Radio.ui == this) Radio.ui = null; }
+    @Override protected void onPause() { super.onPause(); front = false; saveKey(); run++; if (Radio.ui == this) Radio.ui = null; }
 
     @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) { for (int i = 0; i < p.length; i++) Rec.add(p[i].substring(p[i].lastIndexOf('.') + 1) + (r[i] == 0 ? " 허용" : " 거절")); load(); measure(); tag(); }
 
@@ -174,44 +176,6 @@ public final class MainActivity extends Activity implements Radio.Ui {
         return "곡 " + nn(n[1]) + "\n빠르기 " + nn(n[0]) + "\n분위기 " + nn(Library.moods()) + (Library.tagging() ? " · 살피는 중" : "") + (t.isEmpty() ? "" : "\n" + t);
     }
 
-    /** Music: 곡 읽은 정도, 지금 라디오에서 가져오기, 제미나이 키 */
-    private void music() {
-        final Dialog d = new Dialog(this);
-        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout b = new LinearLayout(this);
-        b.setOrientation(LinearLayout.VERTICAL); b.setBackground(box(0xff18213d, 20, LINE)); b.setPadding(dp(20), dp(20), dp(20), dp(16));
-        b.addView(text("Music", 21, INK, bold));
-        counts = text(countText(), 15, INK, body); counts.setLineSpacing(0, 1.5f); counts.setPadding(0, dp(12), 0, dp(14)); b.addView(counts);
-        TextView bring = text("지금 라디오에서 가져오기", 15, 0xff14202a, bold);
-        bring.setGravity(Gravity.CENTER); bring.setMinHeight(dp(48)); bring.setBackground(box(rose(), 24, 0));
-        bring.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-            d.dismiss();
-            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Show.SITE + "send/"))); } catch (RuntimeException e) { tell("크롬을 열지 못했어요"); }
-        } });
-        b.addView(bring, new LinearLayout.LayoutParams(-1, -2));
-        TextView kt = text("Gemini key", 13, MUTE, bold); kt.setPadding(0, dp(18), 0, dp(6)); b.addView(kt);
-        final EditText k = new EditText(this);
-        k.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        k.setTextSize(15); k.setTextColor(INK); k.setHintTextColor(MUTE); k.setHint("새 곡의 분위기를 물을 때만 써요"); k.setSingleLine();
-        k.setText(Station.prefs(this).getString("key", ""));
-        k.setBackground(box(0xff0f1630, 12, LINE)); k.setPadding(dp(12), 0, dp(12), 0); k.setMinHeight(dp(48)); k.setContentDescription("제미나이 키");
-        b.addView(k, new LinearLayout.LayoutParams(-1, -2));
-        TextView close = text("Close", 14, MOON, bold); close.setGravity(Gravity.CENTER); close.setMinHeight(dp(48));
-        close.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { d.dismiss(); } });
-        b.addView(close, new LinearLayout.LayoutParams(-1, -2));
-        d.setContentView(b);
-        d.setOnDismissListener(new DialogInterface.OnDismissListener() { @Override public void onDismiss(DialogInterface x) {
-            counts = null;
-            String s = k.getText().toString().replaceAll("\\s", "");
-            boolean fresh = !s.equals(Station.prefs(MainActivity.this).getString("key", ""));
-            Station.prefs(MainActivity.this).edit().putString("key", s).apply();
-            if (fresh) tag();
-        } });
-        d.show();
-        d.getWindow().setBackgroundDrawable(new ColorDrawable(0));
-        d.getWindow().setLayout(getResources().getDisplayMetrics().widthPixels - dp(36), -2);
-    }
-
     /* ---------- 단추 ---------- */
     private void play(int at) {
         startAt = 0;
@@ -225,7 +189,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
         if (Radio.me != null) Radio.me.end("채널 바꿈");
         ch = c; startAt = 0;
         Station.prefs(this).edit().putString("ch", c).apply();
-        load();
+        build(); load();
     }
 
     private void report() {
@@ -239,7 +203,6 @@ public final class MainActivity extends Activity implements Radio.Ui {
 
     /* ---------- 화면 ---------- */
     private int dp(float v) { return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics())); }
-    private int rose() { return ch.equals("drive") ? 0xff7fd1c2 : 0xfff3a6a0; }
 
     private TextView text(String s, float size, int color, Typeface f) {
         TextView t = new TextView(this);
@@ -247,176 +210,321 @@ public final class MainActivity extends Activity implements Radio.Ui {
         return t;
     }
 
-    private GradientDrawable box(int fill, float r, int line) {
+    private static LinearLayout.LayoutParams lp(int w, int h, float weight, int top) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, h, weight); p.topMargin = top;
+        return p;
+    }
+
+    private GradientDrawable box(int fill, float r) {
         GradientDrawable g = new GradientDrawable();
-        g.setColor(fill); g.setCornerRadius(dp(r)); if (line != 0) g.setStroke(dp(1), line);
+        g.setColor(fill); g.setCornerRadius(dp(r));
         return g;
     }
 
-    private LinearLayout row(LinearLayout to, int top) {
-        LinearLayout r = new LinearLayout(this);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.topMargin = dp(top);
-        to.addView(r, p);
-        return r;
-    }
+    private LinearLayout row() { LinearLayout r = new LinearLayout(this); r.setGravity(Gravity.CENTER_VERTICAL); return r; }
 
-    private TextView[] seg(LinearLayout to, float weight, String... names) {
-        LinearLayout r = new LinearLayout(this);
-        r.setBackground(box(0xff0f1630, 22, LINE)); r.setPadding(dp(3), dp(3), dp(3), dp(3));
-        TextView[] out = new TextView[names.length];
-        for (int i = 0; i < names.length; i++) {
-            TextView t = text(names[i], 13, MUTE, bold);
-            t.setGravity(Gravity.CENTER); t.setMinHeight(dp(40)); t.setSingleLine();
-            r.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
-            out[i] = t;
-        }
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, weight);
-        if (to.getChildCount() > 0) p.leftMargin = dp(8);
-        to.addView(r, p);
-        return out;
-    }
+    private TextView tab(String s, float size) { TextView t = text(s, size, 0, bold); t.setGravity(Gravity.CENTER); t.setMinHeight(dp(44)); t.setSingleLine(); return t; }
 
-    private void on(TextView t, boolean on) {
-        t.setBackground(on ? box(rose(), 20, 0) : null);
-        t.setTextColor(on ? 0xff14202a : MUTE);
-        t.setSelected(on);
-    }
-
-    private ImageView button(LinearLayout to, int icon, String name, int size, View.OnClickListener l) {
-        ImageView v = new ImageView(this);
-        v.setImageResource(icon); v.setScaleType(ImageView.ScaleType.CENTER); v.setContentDescription(name); v.setOnClickListener(l);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(size), dp(size)); p.leftMargin = p.rightMargin = dp(14);
-        to.addView(v, p);
-        return v;
-    }
+    private int skinOf(String c) { return Station.prefs(this).getInt("skin_" + c, Skin.first(c)); }
 
     private void build() {
+        saveKey();
+        skin = new Skin(skinOf(ch));
+        shown = ""; counts = null;
+        getWindow().setStatusBarColor(skin.body); getWindow().setNavigationBarColor(skin.body);
         LinearLayout all = new LinearLayout(this);
-        all.setOrientation(LinearLayout.VERTICAL);
-        all.setBackgroundColor(0xff0d1222);
-        all.setPadding(dp(18), dp(14), dp(18), dp(12));
+        all.setOrientation(LinearLayout.VERTICAL); all.setBackgroundColor(skin.body); all.setPadding(dp(16), dp(14), dp(16), dp(12));
+        all.setSystemUiVisibility(skin.dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | 0x10);
 
-        LinearLayout plate = row(all, 0);
-        plate.addView(text("RADIODIO", 27, MOON, flag), new LinearLayout.LayoutParams(-2, -2));
-        TextView beta = text("Beta", 12, MUTE, bold);
-        beta.setPadding(dp(8), dp(8), 0, 0);
-        plate.addView(beta, new LinearLayout.LayoutParams(0, -2, 1));
-        lamp = text("Standby", 12, MUTE, bold);
-        plate.addView(lamp);
+        LinearLayout plate = row(); plate.setPadding(dp(8), 0, dp(8), 0);
+        plate.addView(text("RADIODIO", 28, skin.ink, flag), lp(0, -2, 1, 0));
+        light = new View(this);
+        LinearLayout.LayoutParams lt = lp(dp(10), dp(10), 0, 0); lt.rightMargin = dp(8); plate.addView(light, lt);
+        lamp = text("Standby", 13, skin.ink, bold); plate.addView(lamp);
+        all.addView(plate, lp(-1, -2, 0, 0));
 
-        chs = seg(row(all, 12), 1, "Night", "Drive");
-        for (int i = 0; i < 2; i++) { final String c = i == 0 ? "night" : "drive"; chs[i].setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { channel(c); } }); }
+        LinearLayout tabs = row(); chs = new TextView[2];
+        for (int i = 0; i < 2; i++) {
+            final String c = i == 0 ? "night" : "drive"; boolean on = c.equals(ch);
+            chs[i] = tab(i == 0 ? "Night" : "Drive", 15);
+            chs[i].setTextColor(on ? skin.body : skin.ink); chs[i].setBackground(on ? box(skin.ink, 22) : null); chs[i].setSelected(on);
+            chs[i].setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { channel(c); } });
+            tabs.addView(chs[i], lp(0, -2, 1, 0));
+        }
+        all.addView(tabs, lp(-1, -2, 0, dp(10)));
 
-        dial = new Dial(this);
-        dial.setContentDescription("방송 위치");
-        dial.pick = new Dial.Pick() { @Override public void pick(int i) {
-            if (mine() && Radio.me.plan != null) { Radio.me.go(i, false); return; }
-            startAt = i; shown = ""; changed();
-        } };
-        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(-1, dp(48)); dl.topMargin = dp(10);
-        all.addView(dial, dl);
+        FrameLayout stage = new FrameLayout(this);
+        radio = new LinearLayout(this); radio.setOrientation(LinearLayout.VERTICAL);
+        radio.addView(window(), lp(-1, 0, 1, 0));
+        radio.addView(wheel(), lp(-1, 0, 1.08f, dp(12)));
+        stage.addView(radio, new FrameLayout.LayoutParams(-1, -1));
+        panel = new ScrollView(this); panel.setBackground(box(skin.screen, 18)); panel.setVisibility(View.GONE); panel.setVerticalScrollBarEnabled(false);
+        inside = new LinearLayout(this); inside.setOrientation(LinearLayout.VERTICAL); inside.setPadding(dp(20), dp(20), dp(20), dp(20));
+        panel.addView(inside); panel.setClipToOutline(true);
+        stage.addView(panel, new FrameLayout.LayoutParams(-1, -1));
+        all.addView(stage, lp(-1, 0, 1, dp(10)));
 
-        LinearLayout now = new LinearLayout(this);
-        now.setOrientation(LinearLayout.VERTICAL);
-        now.setBackground(box(0xff0b1020, 14, LINE));
-        now.setPadding(dp(16), dp(14), dp(16), 0);
-        sub = text("", 12, MUTE, body); now.addView(sub);
-        label = text("", 13, rose(), bold); label.setPadding(0, dp(6), 0, dp(8)); now.addView(label);
-        progress = new LinearLayout(this);
-        progress.setBackground(box(0xff26314f, 3, 0));
-        bar = new View(this);
-        progress.addView(bar, new LinearLayout.LayoutParams(0, dp(4)));
-        now.addView(progress, new LinearLayout.LayoutParams(-1, dp(4)));
-        scroll = new ScrollView(this);
-        scroll.setVerticalScrollBarEnabled(false); scroll.setVerticalFadingEdgeEnabled(true); scroll.setFadingEdgeLength(dp(18));
-        LinearLayout in = new LinearLayout(this);
-        in.setOrientation(LinearLayout.VERTICAL);
-        head = text("", 24, MOON, bold); head.setPadding(0, dp(12), 0, 0); in.addView(head);
-        artist = text("", 15, MUTE, body); artist.setPadding(0, dp(6), 0, 0); in.addView(artist);
-        text = new Prose(this, 17, INK, body, 1.7f, 0.7f); text.setPadding(0, dp(12), 0, dp(18)); in.addView(text, new LinearLayout.LayoutParams(-1, -2));
-        scroll.addView(in);
-        now.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-1, 0, 1); nl.topMargin = dp(10);
-        all.addView(now, nl);
+        LinearLayout menu = row();
+        for (int i = 0; i < 4; i++) {
+            final int k = i;
+            LinearLayout b = new LinearLayout(this); b.setOrientation(LinearLayout.VERTICAL); b.setGravity(Gravity.CENTER_HORIZONTAL);
+            knobs[i] = new Knob(this, skin); knobs[i].open(i == opened, true);
+            b.addView(knobs[i], lp(dp(62), dp(62), 0, 0));
+            names[i] = text(MENU[i], 13, skin.ink, bold); b.addView(names[i], lp(-2, -2, 0, dp(2)));
+            b.setContentDescription(MENU[i]);
+            b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { v.performHapticFeedback(1); open(opened == k ? -1 : k); } });
+            menu.addView(b, lp(0, -2, 1, 0));
+        }
+        all.addView(menu, lp(-1, -2, 0, dp(8)));
+        setContentView(all);
+        if (opened >= 0) fill(opened);
+        radio.setVisibility(opened >= 0 ? View.INVISIBLE : View.VISIBLE); panel.setVisibility(opened >= 0 ? View.VISIBLE : View.GONE);
+    }
 
-        LinearLayout ctl = row(all, 12);
-        ctl.setGravity(Gravity.CENTER);
-        button(ctl, R.drawable.ic_prev, "이전 순서로", 52, new View.OnClickListener() { @Override public void onClick(View v) { if (mine()) Radio.me.back(); } });
-        play = button(ctl, R.drawable.ic_play, "재생", 68, new View.OnClickListener() { @Override public void onClick(View v) {
+    /** 이야기와 곡이 나오는 화면 */
+    private View window() {
+        LinearLayout w = new LinearLayout(this);
+        w.setOrientation(LinearLayout.VERTICAL); w.setBackground(box(skin.screen, 18)); w.setPadding(dp(20), dp(18), dp(20), dp(14));
+        label = text("", 14, skin.glow, bold); label.setSingleLine(); w.addView(label);
+        scroll = new ScrollView(this); scroll.setVerticalScrollBarEnabled(false); scroll.setVerticalFadingEdgeEnabled(true); scroll.setFadingEdgeLength(dp(20)); scroll.setFillViewport(true);
+        scroll.setOnTouchListener(new View.OnTouchListener() { @Override public boolean onTouch(View v, MotionEvent e) { touched = System.currentTimeMillis(); return false; } });
+        LinearLayout in = new LinearLayout(this); in.setOrientation(LinearLayout.VERTICAL); in.setGravity(Gravity.BOTTOM);
+        text = new Prose(this, 18, MOON, body, 1.7f, 0.6f); text.setPadding(0, dp(8), 0, dp(18)); in.addView(text, lp(-1, -2, 0, 0));
+        head = text("", 30, MOON, bold); head.setLineSpacing(0, 1.12f); in.addView(head);
+        artist = text("", 17, MUTE, body); artist.setPadding(0, dp(8), 0, 0); in.addView(artist);
+        mood = text("", 15, skin.glow, body); mood.setPadding(0, dp(12), 0, dp(12)); in.addView(mood);
+        scroll.addView(in, new FrameLayout.LayoutParams(-1, -2));
+        w.addView(scroll, lp(-1, 0, 1, dp(4)));
+        progress = new LinearLayout(this); progress.setBackground(box(Skin.mix(skin.screen, 0xffffffff, 0.14f), 2));
+        bar = new View(this); bar.setBackground(box(skin.glow, 2)); progress.addView(bar, lp(0, dp(4), 0, 0));
+        w.addView(progress, lp(-1, dp(4), 0, 0));
+        state = new Prose(this, 14, MUTE, body, 1.45f, 0); w.addView(state, lp(-1, -2, 0, dp(8)));
+        return w;
+    }
+
+    /** 큰 다이얼, 가운데 재생, 양옆 이전·다음 */
+    private View wheel() {
+        final FrameLayout f = new FrameLayout(this);
+        dial = new Dial(this); dial.skin = skin; dial.setContentDescription("방송 순서 다이얼");
+        dial.pick = new Dial.Pick() {
+            @Override public void aim(int i) { aimed = i; changed(); }
+            @Override public void pick(int i) { aimed = -1; jump(i); }
+        };
+        f.addView(dial, new FrameLayout.LayoutParams(-1, -1));
+        play = new ImageView(this); play.setScaleType(ImageView.ScaleType.CENTER);
+        play.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            v.performHapticFeedback(1);
             if (mine() && Radio.me.plan != null) { if (Radio.me.playing) Radio.me.pause("단추"); else Radio.me.resume(); }
             else if (!mine()) play(startAt);
         } });
-        button(ctl, R.drawable.ic_next, "다음 순서로", 52, new View.OnClickListener() { @Override public void onClick(View v) { if (mine()) Radio.me.skip(1); } });
+        f.addView(play, new FrameLayout.LayoutParams(dp(84), dp(84), Gravity.CENTER));
+        f.addView(side(R.drawable.ic_prev, "이전 순서로", new View.OnClickListener() { @Override public void onClick(View v) { if (mine()) Radio.me.back(); } }), new FrameLayout.LayoutParams(dp(52), dp(52), Gravity.BOTTOM | Gravity.LEFT));
+        f.addView(side(R.drawable.ic_next, "다음 순서로", new View.OnClickListener() { @Override public void onClick(View v) { if (mine()) Radio.me.skip(1); } }), new FrameLayout.LayoutParams(dp(52), dp(52), Gravity.BOTTOM | Gravity.RIGHT));
+        return f;
+    }
 
-        LinearLayout set = row(all, 12);
-        tempos = seg(set, 3, "Fast", "Mid", "Slow");
-        lens = seg(set, 2, "60", "75");
-        for (int i = 0; i < 3; i++) { final int t = 2 - i; tempos[i].setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Station.prefs(MainActivity.this).edit().putInt("tempo_" + ch, t).apply(); replan(); } }); }
-        for (int i = 0; i < 2; i++) { final int m = i == 0 ? 60 : 75; lens[i].setContentDescription(m + "분"); lens[i].setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Station.prefs(MainActivity.this).edit().putInt("len", m).apply(); replan(); } }); }
+    private ImageView side(int icon, String name, View.OnClickListener l) {
+        ImageView v = new ImageView(this);
+        v.setImageResource(icon); v.setColorFilter(skin.ink); v.setScaleType(ImageView.ScaleType.CENTER); v.setContentDescription(name); v.setOnClickListener(l);
+        return v;
+    }
 
+    private void jump(int i) {
+        if (mine() && Radio.me.plan != null) Radio.me.go(i, false); else startAt = i;
+        shown = ""; changed();
+    }
 
-        LinearLayout foot = row(all, 8);
-        FrameLayout f = new FrameLayout(this);
-        state = new Prose(this, 13, MUTE, body, 1.45f, 0);
-        f.addView(state, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL));
-        f.setMinimumHeight(dp(44));
-        foot.addView(f, new LinearLayout.LayoutParams(0, -2, 1));
-        allow = text("Allow music", 13, MOON, bold); allow.setGravity(Gravity.CENTER); allow.setPadding(dp(10), 0, dp(6), 0); allow.setMinHeight(dp(44));
-        allow.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-            startActivity(new Intent("android.settings.APPLICATION_DETAILS_SETTINGS", Uri.parse("package:" + getPackageName())));
+    /* ---------- 메뉴 ---------- */
+    private void open(int k) {
+        saveKey();
+        opened = k; counts = null; keyBox = null;
+        for (int i = 0; i < 4; i++) { knobs[i].open(i == k, false); knobs[i].setSelected(i == k); }
+        if (k >= 0) { fill(k); panel.scrollTo(0, 0); }
+        panel.setVisibility(k >= 0 ? View.VISIBLE : View.GONE); radio.setVisibility(k >= 0 ? View.INVISIBLE : View.VISIBLE);
+        if (k >= 0) { panel.setAlpha(0); panel.setTranslationY(dp(14)); panel.animate().alpha(1).translationY(0).setDuration(200); }
+        changed();
+    }
+
+    @Override public void onBackPressed() { if (opened >= 0) open(-1); else super.onBackPressed(); }
+
+    private void saveKey() {
+        if (keyBox == null) return;
+        String s = keyBox.getText().toString().replaceAll("\\s", "");
+        if (s.equals(Station.prefs(this).getString("key", ""))) return;
+        Station.prefs(this).edit().putString("key", s).apply();
+        tag();
+    }
+
+    private void title(String s, int top) { inside.addView(text(s, 14, MUTE, bold), lp(-2, -2, 0, dp(top))); }
+
+    private interface Choice { void pick(int i); }
+
+    /** 하나만 고르는 단추 줄 */
+    private void choose(final String[] names, final int on, final Choice c) {
+        final LinearLayout r = row(); r.setBackground(box(Skin.mix(skin.screen, 0xff000000, 0.35f), 25)); r.setPadding(dp(3), dp(3), dp(3), dp(3));
+        for (int i = 0; i < names.length; i++) {
+            final int k = i;
+            final TextView t = tab(names[i], 14);
+            t.setTextColor(i == on ? 0xff14202a : MUTE); t.setBackground(i == on ? box(skin.glow, 22) : null); t.setSelected(i == on);
+            t.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                for (int j = 0; j < names.length; j++) { TextView o = (TextView) r.getChildAt(j); o.setTextColor(j == k ? 0xff14202a : MUTE); o.setBackground(j == k ? box(skin.glow, 22) : null); o.setSelected(j == k); }
+                c.pick(k);
+            } });
+            r.addView(t, lp(0, -2, 1, 0));
+        }
+        inside.addView(r, lp(-1, -2, 0, dp(8)));
+    }
+
+    private void fill(int k) {
+        inside.removeAllViews(); keyBox = null; counts = null;
+        LinearLayout top = row();
+        top.addView(text(MENU[k], 22, MOON, bold), lp(0, -2, 1, 0));
+        inside.addView(top, lp(-1, -2, 0, 0));
+        if (k == 0) {
+            TextView rep = tab("Report", 13); rep.setTextColor(MUTE); rep.setPadding(dp(16), 0, 0, 0); rep.setMinHeight(dp(32));
+            rep.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { report(); open(-1); } });
+            top.addView(rep);
+            title("Length", 18);
+            choose(new String[]{"60 min", "75 min"}, Station.minutes(this) == 60 ? 0 : 1, new Choice() { @Override public void pick(int i) { Station.prefs(MainActivity.this).edit().putInt("len", i == 0 ? 60 : 75).apply(); replan(); } });
+            title("Sleep timer", 22);
+            final int[] m = {0, 15, 30, 45, 60};
+            int on = 0;
+            for (int i = 0; i < m.length; i++) if (m[i] == Radio.sleepMin) on = i;
+            choose(new String[]{"Off", "15", "30", "45", "60"}, on, new Choice() { @Override public void pick(int i) { Radio.sleep(m[i]); } });
+            title("Color", 22);
+            colors();
+        } else if (k == 1) music();
+        else if (k == 2) list();
+        else script();
+    }
+
+    /** 지금 채널의 몸통 색. 누르면 바로 바뀐다 */
+    private void colors() {
+        int now = skinOf(ch);
+        for (int y = 0; y < 2; y++) {
+            LinearLayout r = row();
+            for (int x = 0; x < 4; x++) {
+                final int i = y * 4 + x;
+                FrameLayout f = new FrameLayout(this);
+                View v = new View(this);
+                GradientDrawable g = box(Skin.color(i), 30);
+                g.setStroke(dp(i == now ? 4 : 1), i == now ? MOON : Skin.mix(Skin.color(i), 0xffffffff, 0.35f));
+                v.setBackground(g);
+                f.addView(v, new FrameLayout.LayoutParams(dp(50), dp(50), Gravity.CENTER));
+                f.setContentDescription(Skin.NAMES[i]); f.setSelected(i == now);
+                f.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View w) {
+                    w.performHapticFeedback(1);
+                    Station.prefs(MainActivity.this).edit().putInt("skin_" + ch, i).apply();
+                    final int at = panel.getScrollY();
+                    build(); changed();
+                    panel.post(new Runnable() { @Override public void run() { panel.scrollTo(0, at); } });
+                } });
+                r.addView(f, lp(0, dp(62), 1, 0));
+            }
+            inside.addView(r, lp(-1, -2, 0, dp(y == 0 ? 8 : 0)));
+        }
+    }
+
+    private TextView fat(String s) { TextView t = tab(s, 15); t.setTextColor(0xff14202a); t.setMinHeight(dp(50)); t.setBackground(box(skin.glow, 25)); return t; }
+
+    private void music() {
+        if (!Library.allowed(this)) {
+            TextView a = fat("음악 허용");
+            a.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new Intent("android.settings.APPLICATION_DETAILS_SETTINGS", Uri.parse("package:" + getPackageName()))); } });
+            inside.addView(a, lp(-1, -2, 0, dp(18)));
+        }
+        title("Tempo", 18);
+        choose(new String[]{"Fast", "Mid", "Slow"}, 2 - Station.tempo(this, ch), new Choice() { @Override public void pick(int i) { Station.prefs(MainActivity.this).edit().putInt("tempo_" + ch, 2 - i).apply(); replan(); } });
+        counts = text(countText(), 16, INK, body); counts.setLineSpacing(0, 1.5f); inside.addView(counts, lp(-1, -2, 0, dp(22)));
+        TextView bring = fat("지금 라디오에서 가져오기");
+        bring.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Show.SITE + "send/"))); } catch (RuntimeException e) { open(-1); tell("크롬을 열지 못했어요"); }
         } });
-        foot.addView(allow);
-        TextView mus = text("Music", 13, MOON, bold); mus.setGravity(Gravity.CENTER); mus.setPadding(dp(10), 0, dp(6), 0); mus.setMinHeight(dp(44));
-        mus.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { music(); } });
-        foot.addView(mus);
-        TextView rep = text("Report", 13, MUTE, bold); rep.setGravity(Gravity.CENTER); rep.setPadding(dp(10), 0, dp(4), 0); rep.setMinHeight(dp(44));
-        rep.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { report(); } });
-        foot.addView(rep);
-        setContentView(all);
+        inside.addView(bring, lp(-1, -2, 0, dp(16)));
+        title("Gemini key", 22);
+        keyBox = new EditText(this);
+        keyBox.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        keyBox.setTextSize(16); keyBox.setTextColor(INK); keyBox.setSingleLine(); keyBox.setContentDescription("제미나이 키");
+        keyBox.setText(Station.prefs(this).getString("key", ""));
+        keyBox.setBackground(box(Skin.mix(skin.screen, 0xff000000, 0.35f), 12)); keyBox.setPadding(dp(14), 0, dp(14), 0); keyBox.setMinHeight(dp(50));
+        inside.addView(keyBox, lp(-1, -2, 0, dp(8)));
+    }
+
+    private Plan plan() { if (mine() && Radio.me.plan != null) return Radio.me.plan; Station.Ready p = Station.peek(ch); return p == null ? null : p.plan; }
+
+    /** 오늘 순서. 누르면 그리로 */
+    private void list() {
+        Plan p = plan();
+        if (p == null) return;
+        int at = mine() && Radio.me.plan != null ? Radio.me.at : startAt;
+        for (int i = 0; i < p.items.size(); i++) {
+            final int k = i;
+            Plan.Item x = p.items.get(i);
+            if (x.kind == Plan.SIG) continue;
+            LinearLayout r = row(); r.setMinimumHeight(dp(52));
+            boolean song = x.kind == Plan.SONG;
+            LinearLayout t = new LinearLayout(this); t.setOrientation(LinearLayout.VERTICAL); t.setPadding(0, dp(9), dp(12), dp(9));
+            t.addView(text(x.label(), song ? 16 : 17, i == at ? skin.glow : song ? INK : MOON, song ? body : bold));
+            if (song && !x.song.artist.isEmpty()) t.addView(text(x.song.artist, 13, MUTE, body), lp(-2, -2, 0, dp(4)));
+            r.addView(t, lp(0, -2, 1, 0));
+            int s = (int) Math.round(x.sec());
+            r.addView(text(s / 60 + ":" + (s % 60 < 10 ? "0" : "") + s % 60, 13, MUTE, body));
+            r.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { open(-1); jump(k); } });
+            inside.addView(r, lp(-1, -2, 0, i == 1 ? dp(8) : 0));
+        }
+    }
+
+    private void script() {
+        Station.Ready p = Station.peek(ch);
+        Show s = mine() && Radio.me.show != null ? Radio.me.show : p == null ? null : p.show;
+        if (s == null) return;
+        inside.addView(text(s.title, 16, INK, body), lp(-1, -2, 0, dp(8)));
+        for (Show.Talk t : s.talks) {
+            inside.addView(text(t.stop, 15, skin.glow, bold), lp(-1, -2, 0, dp(24)));
+            Prose q = new Prose(this, 17, INK, body, 1.7f, 0.6f); q.text(t.text());
+            inside.addView(q, lp(-1, -2, 0, dp(6)));
+        }
     }
 
     @Override public void changed() {
         if (!front || dial == null) return;
-        if (!Radio.trouble.isEmpty()) { tell(Radio.trouble); Radio.trouble = ""; return; }
+        if (!Radio.trouble.isEmpty()) { String t = Radio.trouble; Radio.trouble = ""; tell(t); return; }
         if (counts != null) counts.setText(countText());
         Radio r = mine() ? Radio.me : null;
         Station.Ready p = Station.peek(ch);
         Show show = r != null && r.show != null ? r.show : p == null ? null : p.show;
-        Plan plan = r != null && r.plan != null ? r.plan : p == null ? null : p.plan;
+        Plan plan = plan();
         boolean air = r != null && r.playing;
         int at = r != null && r.plan != null ? r.at : startAt;
         lamp.setText(air ? "On air" : r != null && r.loading ? "Loading" : r != null ? "Paused" : "Standby");
-        lamp.setTextColor(air ? rose() : MUTE);
-        on(chs[0], ch.equals("night")); on(chs[1], ch.equals("drive"));
-        for (int i = 0; i < 3; i++) on(tempos[i], Station.tempo(this, ch) == 2 - i);
-        on(lens[0], Station.minutes(this) == 60); on(lens[1], Station.minutes(this) != 60);
-        dial.plan = plan; dial.at = plan == null ? -1 : at; dial.color = rose(); dial.invalidate();
-        play.setBackground(box(rose(), 34, 0));
+        light.setBackground(box(air ? (skin.dark ? 0xfff0545a : 0xffc22b30) : Skin.mix(skin.body, skin.ink, 0.35f), 5));
+        dial.show(plan, plan == null ? -1 : at);
         play.setImageResource(air ? R.drawable.ic_pause : R.drawable.ic_play);
         play.setContentDescription(air ? "멈춤" : "재생");
-        label.setTextColor(rose()); bar.setBackground(box(rose(), 3, 0));
-        sub.setText(show == null ? "" : show.date + " · " + show.corner + (plan == null ? "" : " · " + Math.round(plan.sec() / 60) + " min"));
-        float done = r != null && r.dur() > 0 ? (float) r.pos() / r.dur() : 0;
-        bar.setLayoutParams(new LinearLayout.LayoutParams(Math.round(done * progress.getWidth()), dp(4)));
         Plan.Item x = plan == null || at < 0 || at >= plan.items.size() ? null : plan.items.get(at);
         // 여는 시그널 동안에는 이어질 인사말을 보인다
         if (x != null && x.kind == Plan.SIG && x.open && plan.items.size() > 1) x = plan.items.get(1);
+        boolean song = x != null && x.kind == Plan.SONG, talk = x != null && x.kind == Plan.TALK;
         String key = ch + (show == null ? "" : show.date) + (x == null ? "-" : x.kind + x.label() + x.no);
         if (!key.equals(shown)) {
-            shown = key;
-            boolean song = x != null && x.kind == Plan.SONG;
-            head.setVisibility(song ? View.VISIBLE : View.GONE); artist.setVisibility(song ? View.VISIBLE : View.GONE);
-            head.setText(song ? x.song.title : ""); artist.setText(song ? x.song.artist : "");
-            text.text(x != null && x.kind == Plan.TALK ? x.talk.text() : "");
+            shown = key; touched = 0;
+            head.setVisibility(song ? View.VISIBLE : View.GONE); artist.setVisibility(song ? View.VISIBLE : View.GONE); mood.setVisibility(song ? View.VISIBLE : View.GONE);
+            progress.setVisibility(song ? View.VISIBLE : View.GONE); text.setVisibility(song ? View.GONE : View.VISIBLE);
+            head.setText(song ? x.song.title : ""); artist.setText(song ? x.song.artist : ""); mood.setText(song ? Mood.names(x.song.mood) : "");
+            text.text(talk ? x.talk.text() : "");
             scroll.scrollTo(0, 0);
         }
-        label.setText(x == null ? (loading ? "방송을 불러오고 있어요" : "") : x.kind == Plan.SONG ? "Track " + x.no + " / " + plan.songs + (x.slow ? " · Slow" : "") + (x.song.mood == null || x.song.mood.isEmpty() ? "" : " · " + Mood.names(x.song.mood)) : x.label());
-        boolean m = Library.allowed(this);
-        allow.setVisibility(m ? View.GONE : View.VISIBLE);
+        float done = r != null && r.dur() > 0 && plan != null && r.at == at ? (float) r.pos() / r.dur() : 0;
+        if (song) bar.setLayoutParams(lp(Math.round(done * progress.getWidth()), dp(4), 0, 0));
+        if (talk) {
+            int y = text.read(r != null && plan.items.get(at).kind == Plan.TALK ? done : -1);
+            if (y >= 0 && System.currentTimeMillis() - touched > 8000) scroll.smoothScrollTo(0, Math.max(0, y - scroll.getHeight() / 4));
+        }
+        Plan.Item to = aimed >= 0 && plan != null && aimed < plan.items.size() ? plan.items.get(aimed) : null;
+        label.setText(to != null ? to.label() : x == null ? (loading ? "방송을 불러오고 있어요" : "") : r == null && startAt == 0 && show != null ? show.corner + " · " + Math.round(plan.sec() / 60) + " min"
+            : song ? "Track " + x.no + " / " + plan.songs + (x.slow ? " · Slow" : "") : x.label());
         int[] n = Library.count();
-        String s = !trouble.isEmpty() ? trouble : r != null && !r.state.isEmpty() ? r.state : !m ? "음악을 허용하면 폰의 곡이 나와요" : show != null && show.voiced() < show.talks.size() ? "목소리가 아직 다 만들어지지 않았어요"
-            : n[1] > 0 && n[0] < n[1] && !air ? "곡 빠르기 재는 중 " + n[0] + " / " + n[1] : "";
-        state.text(s);
+        String s = !trouble.isEmpty() ? trouble : r != null && !r.state.isEmpty() ? r.state : !Library.allowed(this) ? "Music에서 음악을 허용하면 폰의 곡이 나와요" : show != null && show.voiced() < show.talks.size() ? "목소리가 아직 다 만들어지지 않았어요" : "";
+        state.text(s); state.setVisibility(s.isEmpty() ? View.GONE : View.VISIBLE);
     }
 }
