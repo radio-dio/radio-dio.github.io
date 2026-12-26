@@ -1,7 +1,7 @@
 #!/bin/bash
 # 빌드 도구: apt install aapt dalvik-exchange apksigner zipalign libandroid-23-java libandroid-json-org-java
 set -e
-cd "$(dirname "$0")"; V=0.10; C=10; rm -rf out; mkdir -p out/cls out/t
+cd "$(dirname "$0")"; V=0.11; C=11; rm -rf out; mkdir -p out/cls out/t
 J=/usr/lib/android-sdk/platforms/android-23/android.jar; S=src/kr/radiodio/app
 printf 'package kr.radiodio.app;\n\nfinal class BuildInfo { static final String NAME = "%s"; }\n' $V > $S/BuildInfo.java
 javac -encoding UTF-8 -Xlint:-options -nowarn -cp /usr/share/java/json-latest.jar -d out/t $S/{Song,Names,Tempo,Show,Plan,Lines,Mood,Merge,Left,Spot,Skin,Now,Space}.java test/T.java

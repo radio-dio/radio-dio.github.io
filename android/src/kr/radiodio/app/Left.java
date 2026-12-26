@@ -12,19 +12,45 @@ import java.util.Set;
 
 /** 앱의 곡 목록에 들지 않은 파일과 그 까닭 */
 final class Left {
-    static final String SHORT = "45초보다 짧음", LONG = "12분보다 긺", BLANK = "폰이 길이를 모름", PLACE = "녹음·벨소리 폴더", OTHER = "폰이 음악으로 치지 않음",
+    static final String SHORT = "45초보다 짧음", LONG = "12분보다 긺", BLANK = "길이를 읽을 수 없음(열리지 않는 파일)", PLACE = "녹음 폴더", OTHER = "폰이 음악으로 치지 않음",
+        BELL = "알람·벨소리", TWIN = "알람·벨소리로 쓰는 파일(원래 곡은 앱에 있음)",
         SAME = "이름이 같은 곡이 이미 있음", UNSEEN = "폰의 음악 목록에 없음";
-    static final String[] ORDER = {UNSEEN, OTHER, BLANK, SHORT, LONG, PLACE, SAME};
+    static final String[] ORDER = {UNSEEN, OTHER, BLANK, TWIN, SHORT, LONG, PLACE, SAME};
 
     String path; double sec; long size;
     /** null이면 목록에 든 곡 */
     String why;
+    Song song;
+    /** 전에는 빠졌으나 이제 넣은 곡 */
+    boolean bell, timed;
 
     Left(String path, double sec, long size, String why) { this.path = path; this.sec = sec; this.size = size; this.why = why; }
 
-    static String reason(String path, double sec, boolean music) {
-        if (path.contains("/Recordings/") || path.contains("/Ringtones/")) return PLACE;
-        if (!music) return OTHER;
+    static String reason(String path, double sec, boolean music, boolean bell) {
+        if (path.contains("/Recordings/")) return PLACE;
+        if (bell || path.matches("(?s).*/(Ringtones|Alarms|Notifications)/.*")) return BELL;
+        return music ? length(sec) : OTHER;
+    }
+
+    /** 파일 이름에서 확장자와, 복사할 때 붙는 (1)을 뗀 것 */
+    private static String base(String path) { return Names.plain(path.substring(path.lastIndexOf('/') + 1).replaceAll("\\.[^.]+$", "").replaceAll("\\s*\\(\\d+\\)$", "")).replaceAll("^(track|audio|트랙)?\\d*$", ""); }
+    private static String name(Song s) { String t = Names.plain(s.title).replaceAll("^(track|audio|트랙)?\\d*$", ""); return t.isEmpty() ? "" : t + "|" + Names.plain(s.artist); }
+
+    /** 알람이나 벨소리로 쓰는 파일은 원래 곡이 이미 있으면 빼고, 그것뿐이면 곡으로 넣는다 */
+    static void bells(List<Left> rows) {
+        Set<String> names = new HashSet<String>(); Map<Long, Double> sizes = new HashMap<Long, Double>();
+        for (Left x : rows) if (x.why == null) { names.add(base(x.path)); names.add(name(x.song)); sizes.put(x.size, x.sec); }
+        for (Left x : rows) {
+            if (x.why != BELL) continue;
+            names.remove("");                                          // 이름만으로는 가릴 수 없는 것
+            Double s = sizes.get(x.size);
+            if (names.contains(base(x.path)) || names.contains(name(x.song)) || (s != null && x.size > 0 && Math.abs(s - x.sec) < 1)) { x.why = TWIN; continue; }
+            x.why = length(x.sec);
+            if (x.why == null) { x.bell = true; names.add(base(x.path)); names.add(name(x.song)); sizes.put(x.size, x.sec); }
+        }
+    }
+
+    static String length(double sec) {
         return sec <= 0 ? BLANK : sec < 45 ? SHORT : sec > 720 ? LONG : null;
     }
 

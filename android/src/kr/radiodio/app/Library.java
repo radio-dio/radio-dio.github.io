@@ -52,16 +52,21 @@ final class Library {
         for (String l : lines(new File(c.getFilesDir(), "moods.tsv"))) { String[] a = l.split("\t", -1); if (a.length == 3) moods.put(a[0], a); }
         List<Song> out = new ArrayList<Song>();
         List<Left> rows = new ArrayList<Left>();
+        Map<String, Double> lens = new HashMap<String, Double>();
+        for (String l : lines(new File(c.getFilesDir(), "lens.tsv"))) { String[] a = l.split("\t"); if (a.length == 3) try { lens.put(a[0] + "\t" + a[1], Double.parseDouble(a[2])); } catch (NumberFormatException ignored) { } }
         Cursor q = null;
         try {
-            q = c.getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, new String[]{"_id", "_data", "title", "artist", "duration", "_size", "is_music"}, null, null, null);
+            q = c.getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, new String[]{"_id", "_data", "title", "artist", "duration", "_size", "is_music", "is_ringtone", "is_alarm", "is_notification"}, null, null, null);
             while (q != null && q.moveToNext()) {
                 Song s = new Song();
                 s.id = q.getLong(0); s.path = q.getString(1); s.sec = q.getLong(4) / 1000.0; s.size = q.getLong(5);
                 if (s.path == null) continue;
-                String why = Left.reason(s.path, s.sec, q.getInt(6) != 0);
-                rows.add(new Left(s.path, s.sec, s.size, why));
-                if (why != null) continue;
+                boolean music = q.getInt(6) != 0, bell = !music && (q.getInt(7) != 0 || q.getInt(8) != 0 || q.getInt(9) != 0), blank = s.sec <= 0;
+                if (blank && (music || bell)) s.sec = length(c, s, lens);
+                Left row = new Left(s.path, s.sec, s.size, Left.reason(s.path, s.sec, music, bell));
+                row.song = s; row.timed = blank && s.sec > 0;
+                rows.add(row);
+                if (row.why != null && row.why != Left.BELL) continue;
                 String[] n = Names.of(s.path, q.getString(2), q.getString(3));
                 s.title = n[0]; s.artist = n[1];
                 String[] k = known.get(s.path);
@@ -70,8 +75,9 @@ final class Library {
                 } catch (NumberFormatException ignored) { s.bpm = 0; }
                 String[] m = moods.get(s.path.replace('\t', ' '));
                 if (m != null) { s.mood = Mood.list(m[1]); s.inst = m[2].isEmpty() ? '?' : m[2].charAt(0); }
-                out.add(s);
             }
+            Left.bells(rows);
+            for (Left x : rows) if (x.why == null) out.add(x.song);
         } catch (RuntimeException e) { Rec.add("곡 목록을 못 읽음: " + e); }
         finally { if (q != null) q.close(); }
         songs = out; scanned = System.currentTimeMillis();
@@ -80,6 +86,27 @@ final class Library {
         all = rows; compare(c);
     }
 
+    /** 폰의 목록에 길이가 없는 곡은 파일을 열어 한 번만 알아낸다. 못 열면 0 */
+    private static double length(Context c, Song s, Map<String, Double> known) {
+        String k = s.path.replace('\t', ' ') + "\t" + s.size;
+        Double had = known.get(k);
+        if (had != null) return had;
+        double sec = 0;
+        android.media.MediaMetadataRetriever r = new android.media.MediaMetadataRetriever();
+        try { r.setDataSource(c, uri(s)); String d = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION); if (d != null) sec = Long.parseLong(d) / 1000.0; } catch (Exception ignored) { }
+        try { r.release(); } catch (Exception ignored) { }
+        if (sec <= 0) {
+            android.media.MediaPlayer m = new android.media.MediaPlayer();
+            try { m.setDataSource(c, uri(s)); m.prepare(); sec = Math.max(0, m.getDuration() / 1000.0); } catch (Exception ignored) { }
+            m.release();
+        }
+        append(c, "lens.tsv", k + "\t" + sec);
+        return sec;
+    }
+
+    /** 전에는 빠졌으나 이제 넣은 곡 */
+    static volatile List<Left> added = new ArrayList<Left>();
+
     private static List<Left> all = new ArrayList<Left>();
     /** 앱에 들지 않은 파일. 크롬 라디오의 목록을 받은 뒤에는 그것과 견준 것 */
     static volatile List<Left> left = new ArrayList<Left>();
@@ -87,6 +114,11 @@ final class Library {
 
     private static void compare(Context c) {
         List<String> web = lines(new File(c.getFilesDir(), "web.tsv"));
+        List<Left> more = new ArrayList<Left>();
+        int b = 0;
+        for (Left x : all) if (x.why == null && (x.bell || x.timed)) { more.add(x); if (x.bell) b++; }
+        added = more;
+        Rec.add("새로 넣은 곡 " + more.size() + ": 알람·벨소리로만 있던 곡 " + b + ", 길이를 다시 읽은 곡 " + (more.size() - b));
         left = Left.out(all, web); compared = !web.isEmpty();
         Rec.add("뺀 곡 " + left.size() + (compared ? "(크롬 라디오와 견줌)" : "") + ": " + Left.sum(left));
     }

@@ -88,12 +88,18 @@ public class T {
         ok(gg.size() == 3 && lib.get(1).bpm == 90 && lib.get(0).bpm == 70 && lib.get(0).mood == null && lib.get(1).mood.size() == 2 && lib.get(2).mood.isEmpty() && lib.get(2).inst == '1' && lib.get(3).bpm == 0, "값 붙이기 " + gg.size());
         ok(Merge.into(lib, "아무 글") == null, "다른 파일");
         // 뺀 곡과 까닭
-        ok(Left.reason("/a/x.mp3", 44, true) == Left.SHORT && Left.reason("/a/x.mp3", 45, true) == null && Left.reason("/a/x.mp3", 720, true) == null && Left.reason("/a/x.mp3", 721, true) == Left.LONG && Left.reason("/a/x.mp3", 0, true) == Left.BLANK && Left.reason("/a/x.mp3", 200, false) == Left.OTHER && Left.reason("/a/Recordings/x.m4a", 200, true) == Left.PLACE, "까닭");
+        ok(Left.reason("/a/x.mp3", 44, true, false) == Left.SHORT && Left.reason("/a/x.mp3", 45, true, false) == null && Left.reason("/a/x.mp3", 720, true, false) == null && Left.reason("/a/x.mp3", 721, true, false) == Left.LONG && Left.reason("/a/x.mp3", 0, true, false) == Left.BLANK && Left.reason("/a/x.mp3", 200, false, false) == Left.OTHER && Left.reason("/a/Recordings/x.m4a", 200, true, false) == Left.PLACE, "까닭");
         List<Left> rows = new ArrayList<Left>(); String[] rp = {"/s/Music/A/같은.mp3", "/s/Music/B/같은.mp3", "/s/Music/C/홀로.mp3", "/s/Music/C/긴.mp3", "/s/Rec/전화.m4a"}; double[] rs = {200, 200, 200, 900, 60};
-        for (int i = 0; i < 5; i++) rows.add(new Left(rp[i], rs[i], 100 + i, Left.reason(rp[i], rs[i], i != 4)));
+        for (int i = 0; i < 5; i++) rows.add(new Left(rp[i], rs[i], 100 + i, Left.reason(rp[i], rs[i], i != 4, false)));
         ok(Left.out(rows, new ArrayList<String>()).size() == 2, "견주기 전");
         List<Left> lo = Left.out(rows, Arrays.asList("B/같은.mp3\t101", "A/같은.mp3\t100", decomposed + "\t102", "C/홀로.mp3\t102", "옛/홀로.mp3\t102", "C/긴.mp3\t103", "C/없는.mp3\t9"));
         ok(lo.size() == 3 && Left.sum(lo).equals("폰의 음악 목록에 없음 1, 12분보다 긺 1, 이름이 같은 곡이 이미 있음 1"), "견준 뒤 " + Left.sum(lo));
+        // 알람·벨소리로 쓰는 파일
+        ok(Left.reason("/s/Alarms/x.mp3", 200, false, false) == Left.BELL && Left.reason("/s/Music/x.mp3", 200, false, true) == Left.BELL, "벨소리");
+        String[][] bf = {{"/s/Alarms/곡 (1).mp3", "곡", "", "200", "9"}, {"/s/Music/곡.mp3", "곡", "가수", "200", "5"}, {"/s/Ringtones/홀로.mp3", "홀로", "", "180", "6"}, {"/s/Alarms/홀로.mp3", "홀로", "", "180", "6"}, {"/s/Ringtones/ring7.mp3", "ring7", "", "200", "5"}, {"/s/Alarms/띵.ogg", "띵", "", "3", "1"}};
+        List<Left> bl = new ArrayList<Left>(); for (String[] f : bf) { double sc = Double.parseDouble(f[3]); Left x = new Left(f[0], sc, Long.parseLong(f[4]), Left.reason(f[0], sc, f[0].contains("/Music/"), false)); x.song = new Song(); x.song.title = f[1]; x.song.artist = f[2]; bl.add(x); }
+        Left.bells(bl);
+        ok(bl.get(0).why == Left.TWIN && bl.get(1).why == null && bl.get(2).why == null && bl.get(2).bell && bl.get(3).why == Left.TWIN && bl.get(4).why == Left.TWIN && bl.get(5).why == Left.SHORT, "원래 곡이 있으면 빼고 없으면 넣음 " + bl.get(0).why + bl.get(3).why + bl.get(4).why);
         // 듣던 자리
         Plan sp0 = Plan.of(night, all, 1, 60, none, now); int cut = 0; for (int i = 0; i < sp0.items.size(); i++) if (sp0.items.get(i).kind == Plan.SONG) { cut = i; break; }
         String wr = Spot.write(night, sp0, cut, 61000, 5000L);

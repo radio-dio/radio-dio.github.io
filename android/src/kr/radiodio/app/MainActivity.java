@@ -27,6 +27,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -532,9 +533,16 @@ public final class MainActivity extends Activity implements Radio.Ui {
         List<Left> all = Library.left;
         String s = Library.compared ? "크롬 라디오에는 있고 이 앱에는 없는 곡 " + nn(all.size()) : "폰의 소리 파일 가운데 뺀 것 " + nn(all.size()) + "\n「지금 라디오에서 가져오기」를 한 번 더 하면 크롬 라디오와 견주어 보여 줘요";
         TextView t = text(s, 15, INK, body); t.setLineSpacing(0, 1.45f); inside.addView(t, lp(-1, -2, 0, dp(14)));
-        for (String why : Left.ORDER) {
-            List<Left> a = Left.of(all, why);
-            if (a.isEmpty()) continue;
+        List<Left> bell = new ArrayList<Left>(), timed = new ArrayList<Left>();
+        for (Left x : Library.added) (x.bell ? bell : timed).add(x);
+        files("이제 넣음: 알람·벨소리로만 있던 곡", bell);
+        files("이제 넣음: 길이를 다시 읽은 곡", timed);
+        for (String why : Left.ORDER) files(why, Left.of(all, why));
+        panel.scrollTo(0, 0);
+    }
+
+    private void files(String why, List<Left> a) {
+            if (a.isEmpty()) return;
             inside.addView(text(why + " · " + nn(a.size()), 15, skin.glow, bold), lp(-1, -2, 0, dp(24)));
             for (int i = 0; i < a.size() && i < 200; i++) {
                 Left x = a.get(i);
@@ -543,8 +551,6 @@ public final class MainActivity extends Activity implements Radio.Ui {
                 line(p[p.length - 1], p.length > 1 ? p[p.length - 2] : "", n <= 0 ? "" : n / 60 + ":" + (n % 60 < 10 ? "0" : "") + n % 60, false, true, new Runnable() { @Override public void run() { } });
             }
             if (a.size() > 200) inside.addView(text("외 " + nn(a.size() - 200), 13, MUTE, body), lp(-1, -2, 0, dp(8)));
-        }
-        panel.scrollTo(0, 0);
     }
 
     private Plan plan() { if (mine() && Radio.me.plan != null) return Radio.me.plan; Station.Ready p = Station.peek(ch); return p == null ? null : p.plan; }
