@@ -14,7 +14,7 @@ import java.util.TimeZone;
 
 /** 채널마다 오늘 회와 순서 */
 final class Station {
-    static final class Ready { Show show; Plan plan; long at; List<String[]> past = new ArrayList<String[]>(); }
+    static final class Ready { Show show; Plan plan; long at; List<String[]> past = new ArrayList<String[]>(); /** 듣던 순서와 그 안의 자리(밀리초). 없으면 -1 */ int resume = -1, ms; }
 
     /** List에서 고른 지난 회. 앱을 새로 켜면 오늘 회로 돌아온다 */
     static final Map<String, String> want = new HashMap<String, String>();
@@ -45,20 +45,53 @@ final class Station {
 
     static void markHeard(Context c, String date) { prefs(c).edit().putLong("heard_" + date, System.currentTimeMillis()).apply(); if (date.equals(want.get("space"))) want.remove("space"); }
 
+    /* ---------- 듣던 자리 ---------- */
+    private static SharedPreferences spots(Context c) { return c.getSharedPreferences("spot", Context.MODE_PRIVATE); }
+    private static Spot spot(Context c, String ch) { return Spot.read(spots(c).getString(ch, null), System.currentTimeMillis()); }
+
+    static void save(Context c, String ch, Show s, Plan p, int at, int ms) { spots(c).edit().putString(ch, Spot.write(s, p, at, ms, System.currentTimeMillis())).apply(); }
+
+    static void forget(Context c, String ch) {
+        spots(c).edit().remove(ch).apply();
+        Ready r = peek(ch);
+        if (r != null) { r.resume = -1; r.ms = 0; }
+    }
+
+    /** 방송이 닫힐 때. 다시 누르면 바로 거기서 잇도록 순서를 그대로 둔다 */
+    static synchronized void hold(Context c, String ch, Show s, Plan p, int at, int ms) {
+        if (!spots(c).contains(ch)) return;                            // 그 사이 길이나 템포를 바꿔 새로 짰으면 새 순서로
+        save(c, ch, s, p, at, ms);
+        Ready o = ready.get(ch), q = new Ready();
+        q.show = s; q.plan = p; q.at = System.currentTimeMillis(); q.resume = at; q.ms = ms;
+        if (o != null) q.past = o.past;
+        ready.put(ch, q);
+    }
+
+    private static boolean restore(Context c, String ch, Ready r, Spot s) {
+        if (s == null || !s.date.equals(r.show.date)) return false;
+        int[] a = {0, 0};
+        Plan p = s.plan(r.show, Library.songs(c), a);
+        if (p == null) return false;
+        r.plan = p; r.resume = a[0]; r.ms = a[1];
+        return true;
+    }
+
     /** 인터넷을 쓴다(뒤에서 부를 것) */
     static Ready load(Context c, String ch) throws Exception {
         if (ch.equals("now")) return now(c, false);
-        Ready r = ch.equals("space") ? space(c) : talkShow(ch);
-        r.plan = plan(c, r.show);
+        Spot s = spot(c, ch);
+        if (s != null && want.get(ch) != null && !want.get(ch).equals(s.date)) s = null;
+        Ready r = ch.equals("space") ? space(c, s) : talkShow(ch, s);
+        if (!restore(c, ch, r, s)) r.plan = plan(c, r.show);
         synchronized (Station.class) { ready.put(ch, r); }
         return r;
     }
 
-    private static Ready talkShow(String ch) throws Exception {
+    private static Ready talkShow(String ch, Spot spot) throws Exception {
         long now = System.currentTimeMillis();
         String index = Net.text(Show.indexUrl(ch));
         if (index == null) throw new Exception("목록 없음");
-        String today = day(now - 5 * 3600000L), date = Show.pick(index, ch, today, want.get(ch));
+        String today = day(now - 5 * 3600000L), date = Show.pick(index, ch, today, want.get(ch) == null && spot != null ? spot.date : want.get(ch));
         Ready r = peek(ch), q = new Ready();
         if (r == null || !r.show.date.equals(date) || r.show.voiced() < r.show.talks.size() || now - r.at > 30 * 60000L) {
             String ep = Net.text(Show.showUrl(ch, date));
@@ -70,14 +103,20 @@ final class Station {
         return q;
     }
 
-    private static Ready space(Context c) throws Exception {
+    private static Ready space(Context c, Spot spot) throws Exception {
         String json = Net.text(Space.SITE + "essays.json");
         if (json == null) throw new Exception("낭독 목록 없음");
         List<Space.Entry> all = Space.index(json);
         Ready q = new Ready();
         q.at = System.currentTimeMillis();
         q.show = new Show(); q.show.ch = "space";
-        for (Space.Entry e : Space.order(all, heard(c), want.get("space"))) {
+        List<Space.Entry> line = Space.order(all, heard(c), want.get("space"));
+        if (spot != null) {                                            // 듣던 글을 그 차례 그대로
+            List<Space.Entry> o = new ArrayList<Space.Entry>();
+            for (String k : spot.talks) for (Space.Entry e : all) if (e.date.equals(k)) o.add(e);
+            if (!o.isEmpty()) line = o;
+        }
+        for (Space.Entry e : line) {
             Show.Talk t;
             synchronized (essays) { t = essays.get(e.date); }
             if (t == null) { String x = Net.text(Space.SITE + "essays/" + e.date + ".json"); t = x == null ? null : Space.talk(e, x); if (t != null) synchronized (essays) { essays.put(e.date, t); } }
@@ -96,6 +135,12 @@ final class Station {
         Ready r = peek("now");
         String scene = scene(c);
         if (scene.equals("weather")) Weather.refresh(c);
+        Spot s = fresh ? null : spot(c, "now");
+        if (s != null && s.scene.equals(scene)) {
+            Ready q = new Ready(); q.at = System.currentTimeMillis();
+            q.show = new Show(); q.show.ch = "now"; q.show.date = s.date; q.show.corner = Now.name(scene); q.show.title = "Now";
+            if (restore(c, "now", q, s)) { synchronized (Station.class) { ready.put("now", q); } return q; }
+        }
         if (!fresh && r != null && scene.equals(r.plan.scene) && !r.plan.items.isEmpty() && System.currentTimeMillis() - r.at < 30 * 60000L) return r;
         Ready q = new Ready();
         q.at = System.currentTimeMillis();
@@ -116,6 +161,7 @@ final class Station {
 
     /** 뒤에서 부를 것 */
     static void again(Context c, String ch) {
+        forget(c, ch);
         if (ch.equals("now")) { now(c, true); return; }
         Ready r = peek(ch);
         if (r == null) return;

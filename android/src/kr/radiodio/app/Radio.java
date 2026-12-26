@@ -49,7 +49,7 @@ public final class Radio extends Service {
     private PowerManager.WakeLock lock;
     private Deck cur, nxt, tail;
     private volatile int token;
-    private int fails, beat;
+    private int fails, beat, kept, seekAt = -1, seekMs;
     /** 남은 순서를 하나도 열 수 없음 */
     private boolean dry, studying, studyingNow;
     private String told;
@@ -97,7 +97,7 @@ public final class Radio extends Service {
         String a = i == null ? null : i.getAction();
         try { Compat.foreground(this, Notes.AIR, note()); } catch (RuntimeException e) { Rec.add("앞에 서지 못함: " + e.getMessage()); }
         if (IDLE.equals(a)) { idle(); return START_NOT_STICKY; }
-        if (PLAY.equals(a)) begin(i.getStringExtra("ch"), i.getIntExtra("at", 0));
+        if (PLAY.equals(a)) begin(i.getStringExtra("ch"), i.getIntExtra("at", -1));
         else if (loading) { }
         else if (plan == null) end("남은 방송 없음");
         else if (TOGGLE.equals(a)) { if (playing) pause("단추"); else resume(); }
@@ -162,7 +162,11 @@ public final class Radio extends Service {
         fetcher.execute(new Runnable() { @Override public void run() {        // 목소리를 미리 받아 두어 도중에 인터넷이 끊겨도 이어지게
             for (Plan.Item k : s.items) if (k.kind == Plan.TALK && s == plan && !gone) try { Net.voice(Radio.this, k.talk.url); } catch (Exception e) { Rec.add("목소리 미리 받기 실패: " + e.getMessage()); }
         } });
-        go(Math.max(0, Math.min(start, plan.items.size() - 1)), false);
+        int to = start >= 0 ? start : Math.max(0, r.resume);
+        if (r.resume >= 0 && to == r.resume && r.ms > 0) { seekAt = to; seekMs = r.ms; }
+        if (r.resume >= 0) Rec.add("듣던 자리 " + (r.resume + 1) + "번 " + r.ms / 1000 + "초" + (to == r.resume ? "부터 이음" : "가 있었지만 고른 곳부터"));
+        r.resume = -1; r.ms = 0;
+        go(Math.max(0, Math.min(to, plan.items.size() - 1)), false);
     }
 
     /* ---------- 틀기 ---------- */
@@ -236,11 +240,13 @@ public final class Radio extends Service {
         if (cross && cur != null && !cur.done) tail = cur; else free(cur);
         cur = d; at = d.i; loading = false; playing = true; counted = false; pausedAt = 0;
         dry = false;
+        if (seekAt == at) try { if (seekMs < d.mp.getDuration() - 3000) d.mp.seekTo(seekMs); } catch (IllegalStateException ignored) { }
+        seekAt = -1;
         volume();
         try { d.mp.start(); } catch (IllegalStateException e) { Rec.add("시작하지 못함 " + (at + 1) + "번"); d.done = true; go(at + 1, false); return; }
         if (!lock.isHeld()) lock.acquire(150 * 60000L);
         Rec.add((at + 1) + "/" + plan.items.size() + " 재생" + (cross ? " · 겹침" : ""));
-        say("");
+        say(""); keep();
         h.removeCallbacks(tick); h.post(tick);
         load(at + 1, false);
         more();
@@ -258,8 +264,12 @@ public final class Radio extends Service {
         volume();
         if (d > 0 && nxt != null && nxt.i > at && d - p <= Plan.lead(ch, plan.items.get(at), plan.items.get(nxt.i)) * 1000 && d - p > 0) { go(nxt.i, true); return; }
         if (ui != null && ++beat % 5 == 0) ui.changed();
+        if (++kept >= 25) keep();
         h.postDelayed(this, 200);
     } };
+
+    /** 듣던 자리를 남긴다. 틀 때, 멈출 때, 그리고 나오는 동안 5초마다 */
+    private void keep() { kept = 0; if (plan != null && show != null && cur != null && at >= 0) Station.save(this2(), ch, show, plan, at, seekAt == at ? seekMs : pos()); }
 
     private Radio this2() { return this; }
 
@@ -326,6 +336,7 @@ public final class Radio extends Service {
         try { cur.mp.pause(); } catch (IllegalStateException ignored) { }
         free(tail); tail = null;
         pausedAt = System.currentTimeMillis();
+        keep();
         Rec.add("멈춤(" + why + ") " + (at + 1) + "번 " + pos() / 1000 + "초");
         rest(true);
         lock.release();
@@ -382,6 +393,8 @@ public final class Radio extends Service {
 
     void end(String why) {
         if (gone) return;
+        if (why.equals("끝") || why.equals("하는 일 바꿈") || why.equals("다른 회를 고름")) Station.forget(this, ch);
+        else if (plan != null && show != null && at >= 0) Station.hold(this, ch, show, plan, at, cur != null && cur.i == at ? pos() : 0);
         gone = true;
         Rec.add("방송 끝(" + why + ")" + (began > 0 ? " · " + (System.currentTimeMillis() - began) / 60000 + "분" : ""));
         stopForeground(true);
@@ -409,6 +422,7 @@ public final class Radio extends Service {
     }
 
     @Override public void onDestroy() {
+        if (!gone && playing) keep();
         gone = true; token++;
         if (me == this) me = null;
         h.removeCallbacksAndMessages(null);

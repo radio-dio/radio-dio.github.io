@@ -51,13 +51,17 @@ final class Library {
         Map<String, String[]> moods = new HashMap<String, String[]>();
         for (String l : lines(new File(c.getFilesDir(), "moods.tsv"))) { String[] a = l.split("\t", -1); if (a.length == 3) moods.put(a[0], a); }
         List<Song> out = new ArrayList<Song>();
+        List<Left> rows = new ArrayList<Left>();
         Cursor q = null;
         try {
-            q = c.getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, new String[]{"_id", "_data", "title", "artist", "duration", "_size"}, "is_music != 0", null, null);
+            q = c.getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, new String[]{"_id", "_data", "title", "artist", "duration", "_size", "is_music"}, null, null, null);
             while (q != null && q.moveToNext()) {
                 Song s = new Song();
                 s.id = q.getLong(0); s.path = q.getString(1); s.sec = q.getLong(4) / 1000.0; s.size = q.getLong(5);
-                if (s.path == null || s.sec < 45 || s.sec > 720 || s.path.contains("/Recordings/") || s.path.contains("/Ringtones/")) continue;
+                if (s.path == null) continue;
+                String why = Left.reason(s.path, s.sec, q.getInt(6) != 0);
+                rows.add(new Left(s.path, s.sec, s.size, why));
+                if (why != null) continue;
                 String[] n = Names.of(s.path, q.getString(2), q.getString(3));
                 s.title = n[0]; s.artist = n[1];
                 String[] k = known.get(s.path);
@@ -73,6 +77,29 @@ final class Library {
         songs = out; scanned = System.currentTimeMillis();
         int[] n = count();
         Rec.add("곡 " + n[1] + "개(잰 곡 " + n[0] + ") 목록 " + (scanned - t0) + "ms");
+        all = rows; compare(c);
+    }
+
+    private static List<Left> all = new ArrayList<Left>();
+    /** 앱에 들지 않은 파일. 크롬 라디오의 목록을 받은 뒤에는 그것과 견준 것 */
+    static volatile List<Left> left = new ArrayList<Left>();
+    static volatile boolean compared;
+
+    private static void compare(Context c) {
+        List<String> web = lines(new File(c.getFilesDir(), "web.tsv"));
+        left = Left.out(all, web); compared = !web.isEmpty();
+        Rec.add("뺀 곡 " + left.size() + (compared ? "(크롬 라디오와 견줌)" : "") + ": " + Left.sum(left));
+    }
+
+    /** 크롬 라디오가 아는 파일의 경로와 크기를 남긴다 */
+    private static void web(Context c, String text) {
+        StringBuilder s = new StringBuilder();
+        for (String l : text.split("\r?\n")) { String[] a = l.split("\t", -1); if (a.length >= 7) s.append(a[0]).append('\t').append(a[1]).append('\n'); }
+        try {
+            FileOutputStream o = new FileOutputStream(new File(c.getFilesDir(), "web.tsv"));
+            try { o.write(s.toString().getBytes("UTF-8")); } finally { o.close(); }
+        } catch (Exception e) { Rec.add("저장하지 못함: " + e); }
+        compare(c);
     }
 
     private static List<String> lines(File f) {
@@ -137,6 +164,7 @@ final class Library {
     static int[] take(Context c, String text) {
         List<Song> got = Merge.into(songs(c), text);
         if (got == null) return null;
+        synchronized (Library.class) { web(c, text); }
         int b = 0, m = 0;
         StringBuilder t = new StringBuilder(), o = new StringBuilder();
         for (Song s : got) {

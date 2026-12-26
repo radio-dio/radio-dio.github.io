@@ -87,6 +87,22 @@ public class T {
         List<Song> gg = Merge.into(lib, Merge.HEAD + "\nB/같은.mp3\t101\t90\t-12.5\t3.1\twarm,calm\t0\nMusic/A/같은.mp3\t100\t70\t-15\t2\t-\t\n" + decomposed + "\t102\t\t\t\t\t1\n다른.mp3\t1\t90\t-1\t1\tcalm\t0");
         ok(gg.size() == 3 && lib.get(1).bpm == 90 && lib.get(0).bpm == 70 && lib.get(0).mood == null && lib.get(1).mood.size() == 2 && lib.get(2).mood.isEmpty() && lib.get(2).inst == '1' && lib.get(3).bpm == 0, "값 붙이기 " + gg.size());
         ok(Merge.into(lib, "아무 글") == null, "다른 파일");
+        // 뺀 곡과 까닭
+        ok(Left.reason("/a/x.mp3", 44, true) == Left.SHORT && Left.reason("/a/x.mp3", 45, true) == null && Left.reason("/a/x.mp3", 720, true) == null && Left.reason("/a/x.mp3", 721, true) == Left.LONG && Left.reason("/a/x.mp3", 0, true) == Left.BLANK && Left.reason("/a/x.mp3", 200, false) == Left.OTHER && Left.reason("/a/Recordings/x.m4a", 200, true) == Left.PLACE, "까닭");
+        List<Left> rows = new ArrayList<Left>(); String[] rp = {"/s/Music/A/같은.mp3", "/s/Music/B/같은.mp3", "/s/Music/C/홀로.mp3", "/s/Music/C/긴.mp3", "/s/Rec/전화.m4a"}; double[] rs = {200, 200, 200, 900, 60};
+        for (int i = 0; i < 5; i++) rows.add(new Left(rp[i], rs[i], 100 + i, Left.reason(rp[i], rs[i], i != 4)));
+        ok(Left.out(rows, new ArrayList<String>()).size() == 2, "견주기 전");
+        List<Left> lo = Left.out(rows, Arrays.asList("B/같은.mp3\t101", "A/같은.mp3\t100", decomposed + "\t102", "C/홀로.mp3\t102", "옛/홀로.mp3\t102", "C/긴.mp3\t103", "C/없는.mp3\t9"));
+        ok(lo.size() == 3 && Left.sum(lo).equals("폰의 음악 목록에 없음 1, 12분보다 긺 1, 이름이 같은 곡이 이미 있음 1"), "견준 뒤 " + Left.sum(lo));
+        // 듣던 자리
+        Plan sp0 = Plan.of(night, all, 1, 60, none, now); int cut = 0; for (int i = 0; i < sp0.items.size(); i++) if (sp0.items.get(i).kind == Plan.SONG) { cut = i; break; }
+        String wr = Spot.write(night, sp0, cut, 61000, 5000L);
+        ok(Spot.read(wr, 5000L + Spot.KEEP) != null && Spot.read(wr, 5001L + Spot.KEEP) == null && Spot.read(null, 1) == null && Spot.read("엉뚱한 글", 1) == null, "열두 시간");
+        int[] at0 = {-1, -1}; Plan sp1 = Spot.read(wr, 6000L).plan(night, all, at0);
+        ok(at0[0] == cut && at0[1] == 61000 && line(sp1).equals(line(sp0)) && sp1.songs == sp0.songs, "그대로 되살림");
+        List<Song> fewer = new ArrayList<Song>(all); fewer.remove(sp0.items.get(cut).song);
+        Plan sp2 = Spot.read(wr, 6000L).plan(night, fewer, at0); ok(sp2.items.size() == sp0.items.size() - 1 && at0[0] == cut && at0[1] == 0, "듣던 곡을 지웠으면 다음부터");
+        ok(Spot.read(wr, 6000L).plan(night, new ArrayList<Song>(), at0) == null, "곡을 못 읽으면 되살리지 않음");
         // Space
         String LM = "../literarymorning/literarymorning.github.io/";
         List<Space.Entry> ix2 = Space.index(read(LM + "essays.json")); Map<String, Long> hd = new HashMap<String, Long>();

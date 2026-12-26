@@ -51,7 +51,8 @@ public final class MainActivity extends Activity implements Radio.Ui {
     private Skin skin;
     private String ch, shown = "", trouble = "";
     private boolean front, loading;
-    private int startAt, opened = -1, aimed = -1, from, tabAt = -1;
+    /** 다이얼로 고른 시작 자리. 고르지 않았으면 -1 */
+    private int startAt = -1, opened = -1, aimed = -1, from, tabAt = -1;
     private Plan part, partOf;
     private long touched;
     private volatile int run;
@@ -73,7 +74,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
         if (Intent.ACTION_SEND.equals(i.getAction())) { Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM); i.setAction(null); if (u != null) receive(u); return; }
         String c = i.getStringExtra("ch");
         if (c == null) return;
-        if (!c.equals(ch)) { ch = c; startAt = 0; Station.prefs(this).edit().putString("ch", c).apply(); build(); }
+        if (!c.equals(ch)) { ch = c; startAt = -1; Station.prefs(this).edit().putString("ch", c).apply(); build(); }
         i.removeExtra("ch");
     }
 
@@ -108,7 +109,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
     }
 
     private void replan() {
-        startAt = 0;
+        startAt = -1;
         final String c = ch;
         new Thread() { @Override public void run() { Station.again(MainActivity.this, c); h.post(new Runnable() { @Override public void run() { changed(); } }); } }.start();
         changed();
@@ -133,7 +134,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
                     if (n % 10 == 0 || n == todo.size()) h.post(new Runnable() { @Override public void run() {
                         if (me != run) return;
                         Station.Ready p = Station.peek(ch);
-                        if (p != null && (p.plan.shortOfSongs || n == todo.size()) && Radio.me == null && startAt == 0) replan(); else changed();
+                        if (p != null && (p.plan.shortOfSongs || n == todo.size()) && Radio.me == null && untouched()) replan(); else changed();
                     } });
                 }
             } }.start();
@@ -151,10 +152,10 @@ public final class MainActivity extends Activity implements Radio.Ui {
                 try { b = Net.read(in); } finally { in.close(); }
                 int[] n = !Library.allowed(MainActivity.this) ? new int[]{0, 0, 0} : Library.take(MainActivity.this, new String(b, "UTF-8"));
                 w = n == null ? "라디오에서 보낸 파일이 아니에요" : !Library.allowed(MainActivity.this) ? "먼저 음악을 허용해 주세요" : n[0] == 0 ? "맞는 곡을 찾지 못했어요" : "받았어요. 빠르기 " + nn(n[1]) + "곡, 분위기 " + nn(n[2]) + "곡";
-                Station.again(MainActivity.this, ch);
+                if (untouched()) Station.again(MainActivity.this, ch);
             } catch (Exception e) { w = "받지 못했어요"; Rec.add("곡 값을 받지 못함: " + e); }
             final String t = w;
-            h.post(new Runnable() { @Override public void run() { startAt = 0; tell(t); measure(); } });
+            h.post(new Runnable() { @Override public void run() { tell(t); measure(); } });
         } }.start();
     }
 
@@ -163,7 +164,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
         if (key.isEmpty() || !Library.allowed(this)) return;
         new Thread() { @Override public void run() {
             Library.tag(getApplicationContext(), key);
-            h.post(new Runnable() { @Override public void run() { if (Radio.me == null && startAt == 0) replan(); else changed(); } });
+            h.post(new Runnable() { @Override public void run() { if (Radio.me == null && untouched()) replan(); else changed(); } });
         } }.start();
         h.postDelayed(new Runnable() { @Override public void run() { changed(); if (front && Library.tagging()) h.postDelayed(this, 3000); } }, 1500);
     }
@@ -184,7 +185,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
 
     /* ---------- 단추 ---------- */
     private void play(int at) {
-        startAt = 0;
+        startAt = -1;
         Compat.startService(this, new Intent(this, Radio.class).setAction(Radio.PLAY).putExtra("ch", ch).putExtra("at", at));
     }
 
@@ -193,7 +194,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
     private void channel(String c) {
         if (c.equals(ch)) return;
         if (Radio.me != null) Radio.me.end("채널 바꿈");
-        ch = c; startAt = 0;
+        ch = c; startAt = -1;
         Station.prefs(this).edit().putString("ch", c).apply();
         build(); load();
     }
@@ -325,7 +326,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
     private void scene(String k) {
         Buzz.tick(this);
         Station.prefs(this).edit().putString("scene", k).apply();
-        startAt = 0; aimed = -1;
+        startAt = -1; aimed = -1;
         if (k.equals("weather")) {
             Weather.place(this);
             if (checkSelfPermission(Weather.ALLOW) != PackageManager.PERMISSION_GRANTED && !Station.prefs(this).getBoolean("askedPlace", false)) {
@@ -384,6 +385,12 @@ public final class MainActivity extends Activity implements Radio.Ui {
         if (part == null || partOf != p || from != a || part.items.size() != b - a || (b > a && part.items.get(b - a - 1) != p.items.get(b - 1))) { part = new Plan(); part.items.addAll(p.items.subList(a, b)); partOf = p; from = a; }
         dial.show(part, at - a);
     }
+
+    /** 지금 재생하면 시작할 순서 */
+    private int first() { Station.Ready p = Station.peek(ch); return startAt >= 0 ? startAt : p != null && p.resume >= 0 ? p.resume : 0; }
+
+    /** 고른 자리도 듣던 자리도 없음 */
+    private boolean untouched() { Station.Ready p = Station.peek(ch); return startAt < 0 && (p == null || p.resume < 0); }
 
     private void jump(int i) {
         if (mine() && Radio.me.plan != null) Radio.me.go(i, false); else startAt = i;
@@ -495,11 +502,16 @@ public final class MainActivity extends Activity implements Radio.Ui {
         if (pace) title("Tempo", 18);
         if (pace) choose(new String[]{"Fast", "Mid", "Slow"}, 2 - Station.tempo(this, ch), new Choice() { @Override public void pick(int i) { Station.prefs(MainActivity.this).edit().putInt("tempo_" + ch, 2 - i).apply(); if (ch.equals("now")) rescene(); else replan(); } });
         counts = text(countText(), 16, INK, body); counts.setLineSpacing(0, 1.5f); inside.addView(counts, lp(-1, -2, 0, dp(22)));
+        if (Library.allowed(this)) {
+            TextView o = tab("뺀 곡과 이유", 15); o.setTextColor(INK); o.setBackground(box(Skin.mix(skin.screen, 0xff000000, 0.35f), 25)); o.setMinHeight(dp(50));
+            o.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { saveKey(); leftOut(); } });
+            inside.addView(o, lp(-1, -2, 0, dp(16)));
+        }
         TextView bring = fat("지금 라디오에서 가져오기");
         bring.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Show.SITE + "send/"))); } catch (RuntimeException e) { open(-1); tell("크롬을 열지 못했어요"); }
         } });
-        inside.addView(bring, lp(-1, -2, 0, dp(16)));
+        inside.addView(bring, lp(-1, -2, 0, dp(10)));
         title("Gemini key", 22);
         keyBox = new EditText(this);
         keyBox.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -509,12 +521,38 @@ public final class MainActivity extends Activity implements Radio.Ui {
         inside.addView(keyBox, lp(-1, -2, 0, dp(8)));
     }
 
+    /** 앱에 들지 않은 파일을 까닭별로 */
+    private void leftOut() {
+        inside.removeAllViews(); keyBox = null; counts = null;
+        LinearLayout top = row();
+        top.addView(text("Left out", 22, MOON, bold), lp(0, -2, 1, 0));
+        TextView back = tab("Back", 13); back.setTextColor(MUTE); back.setPadding(dp(16), 0, 0, 0); back.setMinHeight(dp(32));
+        back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { fill(1); panel.scrollTo(0, 0); } });
+        top.addView(back); inside.addView(top, lp(-1, -2, 0, 0));
+        List<Left> all = Library.left;
+        String s = Library.compared ? "크롬 라디오에는 있고 이 앱에는 없는 곡 " + nn(all.size()) : "폰의 소리 파일 가운데 뺀 것 " + nn(all.size()) + "\n「지금 라디오에서 가져오기」를 한 번 더 하면 크롬 라디오와 견주어 보여 줘요";
+        TextView t = text(s, 15, INK, body); t.setLineSpacing(0, 1.45f); inside.addView(t, lp(-1, -2, 0, dp(14)));
+        for (String why : Left.ORDER) {
+            List<Left> a = Left.of(all, why);
+            if (a.isEmpty()) continue;
+            inside.addView(text(why + " · " + nn(a.size()), 15, skin.glow, bold), lp(-1, -2, 0, dp(24)));
+            for (int i = 0; i < a.size() && i < 200; i++) {
+                Left x = a.get(i);
+                String[] p = x.path.split("/");
+                int n = (int) x.sec;
+                line(p[p.length - 1], p.length > 1 ? p[p.length - 2] : "", n <= 0 ? "" : n / 60 + ":" + (n % 60 < 10 ? "0" : "") + n % 60, false, true, new Runnable() { @Override public void run() { } });
+            }
+            if (a.size() > 200) inside.addView(text("외 " + nn(a.size() - 200), 13, MUTE, body), lp(-1, -2, 0, dp(8)));
+        }
+        panel.scrollTo(0, 0);
+    }
+
     private Plan plan() { if (mine() && Radio.me.plan != null) return Radio.me.plan; Station.Ready p = Station.peek(ch); return p == null ? null : p.plan; }
 
     /** 오늘 순서. 누르면 그리로 */
     private void list() {
         Plan p = plan();
-        int at = mine() && Radio.me.plan != null ? Radio.me.at : startAt;
+        int at = mine() && Radio.me.plan != null ? Radio.me.at : first();
         for (int i = p != null && p.scene != null ? Math.max(0, at - 4) : 0; p != null && i < p.items.size(); i++) {
             final int k = i;
             Plan.Item x = p.items.get(i);
@@ -532,7 +570,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
             line(e[1], e[2], heard != null && heard.containsKey(e[0]) ? day + " ✓" : day, e[0].equals(r.show.date), false, new Runnable() { @Override public void run() {
                 Station.want.put(ch, e[0]);
                 if (Radio.me != null) Radio.me.end("다른 회를 고름");
-                startAt = 0; open(-1); load();
+                Station.forget(MainActivity.this, ch); startAt = -1; open(-1); load();
             } });
         }
     }
@@ -576,7 +614,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
         Show show = r != null && r.show != null ? r.show : p == null ? null : p.show;
         Plan plan = plan();
         boolean air = r != null && r.playing;
-        int at = r != null && r.plan != null ? r.at : startAt;
+        int at = r != null && r.plan != null ? r.at : first();
         lamp.setText(air ? "On air" : r != null && r.loading ? "Loading" : r != null ? "Paused" : "Standby");
         light.setBackground(box(air ? (skin.dark ? 0xfff0545a : 0xffc22b30) : Skin.mix(skin.body, skin.ink, 0.35f), 5));
         turn(plan, plan == null ? -1 : at);
@@ -596,6 +634,8 @@ public final class MainActivity extends Activity implements Radio.Ui {
             scroll.scrollTo(0, 0);
         }
         float done = r != null && r.dur() > 0 && plan != null && r.at == at ? (float) r.pos() / r.dur() : 0;
+        boolean again = r == null && p != null && p.resume >= 0 && at == p.resume;
+        if (again && song && x.sec() > 0) done = (float) Math.min(1, p.ms / 1000.0 / x.sec());
         if (song) bar.setLayoutParams(lp(Math.round(done * progress.getWidth()), dp(4), 0, 0));
         if (talk) {
             int y = text.read(r != null && plan.items.get(at).kind == Plan.TALK ? (x.talk.read ? spoken(r) : done) : -1);
@@ -603,9 +643,9 @@ public final class MainActivity extends Activity implements Radio.Ui {
         }
         Plan.Item to = aimed >= 0 && plan != null && aimed < plan.items.size() ? plan.items.get(aimed) : null;
         label.setText(to != null ? to.label() : x == null ? (loading ? "방송을 불러오고 있어요" : "") : plan.scene != null ? "Track " + x.no + (plan.scene.equals("weather") && Weather.sky != null ? " · " + Weather.text() : "")
-            : r == null && startAt == 0 && show != null ? show.corner + " · " + Math.round(plan.sec() / 60) + " min" : song ? "Track " + x.no + " / " + plan.songs + (x.slow ? " · Slow" : "") : x.label());
+            : r == null && untouched() && show != null ? show.corner + " · " + Math.round(plan.sec() / 60) + " min" : song ? "Track " + x.no + " / " + plan.songs + (x.slow ? " · Slow" : "") : x.label());
         int[] n = Library.count();
-        String s = !trouble.isEmpty() ? trouble : r != null && !r.state.isEmpty() ? r.state : !Library.allowed(this) ? "Music에서 음악을 허용하면 폰의 곡이 나와요" : show != null && show.voiced() < show.talks.size() ? "목소리가 아직 다 만들어지지 않았어요" : plan != null ? plan.note : "";
+        String s = !trouble.isEmpty() ? trouble : r != null && !r.state.isEmpty() ? r.state : !Library.allowed(this) ? "Music에서 음악을 허용하면 폰의 곡이 나와요" : show != null && show.voiced() < show.talks.size() ? "목소리가 아직 다 만들어지지 않았어요" : again ? "듣던 곳" + (p.ms >= 1000 ? " " + p.ms / 60000 + ":" + (p.ms / 1000 % 60 < 10 ? "0" : "") + p.ms / 1000 % 60 : "") + "부터 이어서 들어요" : plan != null ? plan.note : "";
         state.text(s); state.setVisibility(s.isEmpty() ? View.GONE : View.VISIBLE);
     }
 }
