@@ -28,7 +28,6 @@ final class Library {
     static final String ALLOW = "android.permission.READ_MEDIA_AUDIO";
     static final int SR = 11025;
     private static volatile List<Song> songs = new ArrayList<Song>();
-    private static Map<String, Long> played;
     private static long scanned;
 
     static boolean allowed(Context c) { return c.checkSelfPermission(ALLOW) == PackageManager.PERMISSION_GRANTED; }
@@ -92,18 +91,24 @@ final class Library {
         } catch (Exception e) { Rec.add("저장하지 못함: " + e); }
     }
 
-    static synchronized Map<String, Long> played(Context c) {
-        if (played == null) {
-            played = new HashMap<String, Long>();
-            for (String l : lines(new File(c.getFilesDir(), "played.tsv"))) try { String[] a = l.split("\t"); played.put(a[0], Long.parseLong(a[1])); } catch (RuntimeException ignored) { }
+    private static final Map<String, Map<String, Long>> books = new HashMap<String, Map<String, Long>>();
+    /** Now는 사흘, 나머지 채널은 두 주를 쉬므로 기록을 따로 둔다 */
+    private static String book(String ch) { return ch.equals("now") ? "played-now.tsv" : "played.tsv"; }
+
+    static synchronized Map<String, Long> played(Context c, String ch) {
+        Map<String, Long> m = books.get(book(ch));
+        if (m == null) {
+            m = new HashMap<String, Long>();
+            for (String l : lines(new File(c.getFilesDir(), book(ch)))) try { String[] a = l.split("\t"); m.put(a[0], Long.parseLong(a[1])); } catch (RuntimeException ignored) { }
+            books.put(book(ch), m);
         }
-        return new HashMap<String, Long>(played);
+        return new HashMap<String, Long>(m);
     }
 
-    static synchronized void markPlayed(Context c, Song s) {
-        played(c);
-        played.put(s.path, System.currentTimeMillis());
-        append(c, "played.tsv", s.path.replace('\t', ' ') + "\t" + System.currentTimeMillis());
+    static synchronized void markPlayed(Context c, Song s, String ch) {
+        played(c, ch);
+        books.get(book(ch)).put(s.path, System.currentTimeMillis());
+        append(c, book(ch), s.path.replace('\t', ' ') + "\t" + System.currentTimeMillis());
     }
 
     /** 아직 안 잰 곡을 섞어서 */
@@ -163,7 +168,7 @@ final class Library {
                     Map<Integer, String[]> a = Mood.answer(Net.gemini(Mood.MODELS[model], key, Mood.ask(some)), some.size());
                     for (int i = 0; i < some.size(); i++) {
                         String[] r = a.get(i + 1);
-                        if (r != null) { some.get(i).mood = Mood.list(r[0]); some.get(i).inst = r[1].charAt(0); keepMood(c, some.get(i)); done++; }
+                        if (r != null) { some.get(i).mood = Mood.list(r[0]); some.get(i).inst = r[1].equals("1") ? 'y' : r[1].charAt(0); keepMood(c, some.get(i)); done++; }
                     }
                     left.subList(0, some.size()).clear(); fails = 0;
                 } catch (Net.Status e) {

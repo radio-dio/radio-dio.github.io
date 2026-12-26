@@ -15,6 +15,8 @@ final class Show {
         String key, stop, url;
         final List<String> paras = new ArrayList<String>();
         double sec;
+        /** 「공간으로 읽는 소설」 낭독 */
+        boolean read;
 
         String text() {
             StringBuilder b = new StringBuilder();
@@ -48,6 +50,18 @@ final class Show {
             if ((ch.equals("drive") || d.compareTo(today) <= 0) && (best == null || d.compareTo(best) > 0)) best = d;
         }
         return best == null ? first : best;
+    }
+
+    /** 고를 수 있는 지난 회(목소리가 남아 있는 스무 날). {날짜, 코너, 제목}, 최신부터 */
+    static List<String[]> past(String index, String ch, String today, String since) throws JSONException {
+        JSONArray a = new JSONArray(index);
+        List<String[]> out = new ArrayList<String[]>();
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject o = a.getJSONObject(i); String d = o.getString("date");
+            if (d.compareTo(since) >= 0 && d.compareTo("2026-12-23") >= 0 && (ch.equals("drive") || d.compareTo(today) <= 0)) out.add(new String[]{d, o.optString("corner"), o.optString("title")});
+        }
+        java.util.Collections.sort(out, new java.util.Comparator<String[]>() { @Override public int compare(String[] x, String[] y) { return y[0].compareTo(x[0]); } });
+        return out;
     }
 
     static Show parse(String ch, String episode, String voices) throws JSONException {

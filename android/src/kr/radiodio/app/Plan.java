@@ -26,7 +26,10 @@ final class Plan {
         double sec() { return kind == TALK ? talk.sec : kind == SONG ? song.sec : 15; }
     }
 
-    final List<Item> items = new ArrayList<Item>();
+    final List<Item> items = new java.util.concurrent.CopyOnWriteArrayList<Item>();
+    /** Now에서만: 하는 일, 날씨, 이미 고른 곡, 모자랄 때의 안내 */
+    String scene, sky, note = "";
+    final Set<String> used = new HashSet<String>();
     int songs;
     boolean shortOfSongs;
 
@@ -93,6 +96,7 @@ final class Plan {
 
     /** all: 폰의 곡(안 잰 곡 포함). minutes: 60 또는 75 */
     static Plan of(Show show, List<Song> all, int tempo, int minutes, Map<String, Long> played, long now) {
+        if (show.ch.equals("space")) return space(show, all, tempo, minutes, played, now);
         boolean night = show.ch.equals("night");
         List<Show.Talk> talks = new ArrayList<Show.Talk>();
         for (Show.Talk t : show.talks) if (t.url != null) talks.add(t);
@@ -152,6 +156,31 @@ final class Plan {
             Item c = new Item(); c.kind = SIG; p.items.add(lastTalk + 1, c);
             Item o = new Item(); o.kind = SIG; o.open = true; p.items.add(0, o);
         }
+        return p;
+    }
+
+    /** 60분 글 두 편, 75분 세 편. 글 사이는 두 곡까지, 남는 시간은 마지막 글 뒤에 */
+    private static Plan space(Show show, List<Song> all, int tempo, int minutes, Map<String, Long> played, long now) {
+        List<Show.Talk> talks = show.talks.subList(0, Math.min(show.talks.size(), minutes >= 75 ? 3 : 2));
+        double talk = 0; for (Show.Talk t : talks) talk += t.sec;
+        List<Song> a = rank(all, tempo, played, show.date + "|space|", false, java.util.Arrays.asList("calm", "wistful", "dreamy"), null, now);
+        Plan p = new Plan();
+        int k = talks.size(), n = 0; double best = 1e9, tot = talk;
+        for (int i = 1; i <= Math.min(2 * k + 4, a.size()); i++) {
+            tot += a.get(i - 1).sec;
+            double e = Math.abs(tot - minutes * 60) + (tot > minutes * 60 + 180 ? 600 : 0);
+            if (e < best) { best = e; n = i; }
+        }
+        n = Math.min(a.size(), Math.max(n, k));                // 글마다 뒤에 적어도 한 곡
+        p.shortOfSongs = a.size() < k;
+        int at = 0, extra = n - k;
+        for (int i = 0; i < k; i++) {
+            Item t = new Item(); t.kind = TALK; t.talk = talks.get(i); p.items.add(t);
+            int c = i == k - 1 ? n - at : Math.min(n - at, extra > 0 ? 2 : 1);
+            if (i < k - 1 && extra > 0) extra--;
+            for (; c > 0; c--) p.song(a.get(at), false, ++at);
+        }
+        p.songs = at;
         return p;
     }
 

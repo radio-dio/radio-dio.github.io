@@ -20,7 +20,7 @@ final class Skin {
     }
 
     /** Night는 자기 전에 눈부시지 않게 어두운 자두색부터 */
-    static int first(String ch) { return ch.equals("drive") ? 1 : 5; }
+    static int first(String ch) { return ch.equals("drive") ? 1 : ch.equals("space") ? 4 : ch.equals("now") ? 2 : 5; }
     static int color(int i) { return BODY[i]; }
 
     static int mix(int a, int b, float t) {

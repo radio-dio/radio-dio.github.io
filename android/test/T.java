@@ -87,6 +87,34 @@ public class T {
         List<Song> gg = Merge.into(lib, Merge.HEAD + "\nB/같은.mp3\t101\t90\t-12.5\t3.1\twarm,calm\t0\nMusic/A/같은.mp3\t100\t70\t-15\t2\t-\t\n" + decomposed + "\t102\t\t\t\t\t1\n다른.mp3\t1\t90\t-1\t1\tcalm\t0");
         ok(gg.size() == 3 && lib.get(1).bpm == 90 && lib.get(0).bpm == 70 && lib.get(0).mood == null && lib.get(1).mood.size() == 2 && lib.get(2).mood.isEmpty() && lib.get(2).inst == '1' && lib.get(3).bpm == 0, "값 붙이기 " + gg.size());
         ok(Merge.into(lib, "아무 글") == null, "다른 파일");
+        // Space
+        String LM = "../literarymorning/literarymorning.github.io/";
+        List<Space.Entry> ix2 = Space.index(read(LM + "essays.json")); Map<String, Long> hd = new HashMap<String, Long>();
+        List<Space.Entry> od = Space.order(ix2, hd, null);
+        ok(od.size() == ix2.size() && od.get(0).date.equals("2026-12-26") && od.get(2).date.equals("2026-12-15") && od.get(4).date.equals("2026-12-19"), "최신부터, 연재는 첫 편부터");
+        hd.put("2026-12-15", 5L); od = Space.order(ix2, hd, null); ok(od.get(0).date.equals("2026-12-17") && od.get(1).date.equals("2026-12-19") && od.get(od.size() - 1).date.equals("2026-12-15"), "듣던 연재의 다음 편");
+        for (Space.Entry e : ix2) hd.put(e.date, 100L + e.date.hashCode() % 7); ok(Space.order(ix2, hd, "2026-12-08").get(0).date.equals("2026-12-08"), "고른 글");
+        Show sp = new Show(); sp.ch = "space"; sp.date = "2026-12-26";
+        for (int i = 0; i < 3; i++) { Space.Entry e = Space.order(ix2, new HashMap<String, Long>(), null).get(i); Show.Talk k = Space.talk(e, read(LM + "essays/" + e.date + ".json")); ok(k.sec > 600 && k.paras.size() > 5 && k.url.endsWith(".mp3?v=" + k.url.substring(k.url.indexOf("v=") + 2)), "낭독"); sp.talks.add(k); }
+        ok(sp.talks.get(2).stop.equals("「천 마리 학」 1/3"), sp.talks.get(2).stop);
+        for (int L = 60; L <= 75; L += 15) for (int t = 0; t < 3; t++) { Plan p = Plan.of(sp, all, t, L, none, now); String l = line(p).replaceAll("2026-12-\\d\\d", "E"); ok(l.matches(L == 60 ? "E s( s)? E s.*" : "E s( s)? E s( s)? E s.*") && Math.abs(p.sec() / 60 - L) < 6, L + " " + l + " " + p.sec() / 60); }
+        ok(line(Plan.of(sp, new ArrayList<Song>(), 1, 60, none, now)).equals("2026-12-26 2026-12-22"), "곡 없는 낭독");
+        ok(Show.past(read(E + "night/index.json"), "night", "2026-12-26", "2026-12-06").size() == 4, "지난 회 " + Show.past(read(E + "night/index.json"), "night", "2026-12-26", "2026-12-06").size());
+        // Now
+        for (int i = 0; i < all.size(); i++) { Song s = all.get(i); s.mood = Arrays.asList(Mood.KEYS.get(i % 11)); s.inst = i % 9 == 0 ? '1' : i % 9 == 1 ? 'y' : '0'; }
+        for (String k : Now.KEYS) {
+            Plan p = new Plan(); p.scene = k; Random rr = new Random(5);
+            for (int i = 0; i < 20; i++) Now.add(p, all, none, Plan.MID, "rain", 22, now, rr, i == 0 ? 14 : 10);
+            ok(p.items.size() == 204 && p.items.get(203).no == 204, k + " 이어짐"); int hit = 0;
+            for (int i = 0; i < 204; i++) { Plan.Item x = p.items.get(i); Now.Spec q = Now.spec(k, Plan.MID, "rain", 22, i);
+                ok(x.song.bpm >= q.lo && x.song.bpm <= q.hi, k + " 빠르기 " + x.song.bpm); if (k.equals("desk")) ok(x.song.inst == '1', "연주곡만"); if (k.equals("weather")) ok(Mood.fit(x.song.mood, q.moods) > 0, "비 오는 날 분위기");
+                if (i < 14 && Mood.fit(x.song.mood, q.moods) >= 0.5) hit++; if (i > 0) ok(!x.song.path.equals(p.items.get(i - 1).song.path), "잇달아 같은 곡");
+                if (i > 0 && i < 14) ok(!Names.who(x.song).equals(Names.who(p.items.get(i - 1).song)) , k + " 잇달아 같은 가수"); }
+            ok(hit >= 11, k + " 분위기 " + hit);
+        }
+        Plan nd = new Plan(); nd.scene = "desk"; Now.add(nd, raw, none, 1, null, 9, now, new Random(1), 10); ok(nd.items.isEmpty() && nd.note.contains("연주곡"), "연주곡 없음");
+        Plan few = new Plan(); few.scene = "walk"; Now.add(few, all.subList(0, 2), none, 1, null, 9, now, new Random(1), 10); ok(few.items.size() == 10, "곡이 둘뿐");
+        ok(Now.sky(73, true, 0).equals("snow") && Now.sky(61, true, 50).equals("rain") && Now.sky(0, false, 0).equals("clearnight") && Now.sky(3, true, 40).equals("windy") && Now.sky(45, true, 0).equals("fog"), "날씨");
         // 몸통 색: 글자와 화면 속 글자가 모두 읽히는지
         for (int i = 0; i < Skin.COUNT; i++) { Skin k = new Skin(i); ok(Skin.contrast(k.body, k.ink) > 4.5, "몸통 글자 " + i + " " + Skin.contrast(k.body, k.ink)); ok(Skin.contrast(k.screen, k.glow) > 4.5 && Skin.contrast(k.screen, 0xffa7adc3) > 4.5 && Skin.contrast(k.glow, 0xff14202a) > 4.5 && Skin.contrast(k.glow, 0xff2a1416) > 4.5, "화면 글자 " + i); }
         ok(Lines.sentence("하나. 둘이에요? 셋", 6, false) == 4 && Lines.sentence("하나. 둘이에요? 셋", 6, true) == 9 && Lines.sentence("3.5도예요. 넷", 0, true) == 7, "문장 나누기");

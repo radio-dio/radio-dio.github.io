@@ -1,5 +1,5 @@
 package kr.radiodio.app; import android.os.*; import android.media.*; import android.content.*; import java.nio.file.*; import java.util.*;
-public class S{ static int n; static void ok(boolean b,String s){if(!b){for(String l:Rec.log)System.out.println(l);throw new RuntimeException("실패: "+s);}n++;}
+public class S{ static int n; static void ok(boolean b,String s){if(!b){for(String l:Rec.log.subList(Math.max(0,Rec.log.size()-25),Rec.log.size()))System.out.println(l);System.out.println("실패: "+s);System.exit(1);}n++;}
  static Radio r; static long silent,maxSilent; static int maxOn,seen=-1,quick;
  static void settle()throws Exception{for(int i=0;i<4;i++){Thread.sleep(3);while(Handler.step(Handler.now));}}
  static void run(long ms)throws Exception{long end=Handler.now+ms;while(Handler.now<end&&!r.stopped){if(Rec.log.size()!=seen||r.loading||quick++<20){if(Rec.log.size()!=seen)quick=0;seen=Rec.log.size();settle();}long t=Math.min(end,Handler.now+100);while(Handler.step(t));Handler.now=Math.max(Handler.now,t);
@@ -12,7 +12,7 @@ public class S{ static int n; static void ok(boolean b,String s){if(!b){for(Stri
   Random g=new Random(3);for(int i=0;i<300;i++){Song s=new Song();s.path=""+i;s.title="t"+i;s.artist="a"+i;s.bpm=55+g.nextInt(110);s.sec=180+g.nextInt(60);s.rms=-14;Library.songs.add(s);MediaPlayer.dur.put("song"+i,(int)(s.sec*1000));}
   for(String[] c:new String[][]{{"night","2026-12-26"},{"drive","2026-12-27"}})for(int len:new int[]{60,75}){ fresh();Station.r=show(c[0],c[1],1,len);if(c[0]=="drive")Station.r.show.date="2026-12-26";
    r.onStartCommand(air(c[0]),0,1);run(120*60000L);
-   ok(r.stopped,"끝까지 감");ok(maxSilent<=300,"빈틈 "+maxSilent);ok(maxOn==2,"겹침 "+maxOn);
+   Thread.sleep(60);ok(r.stopped,"끝까지 감");ok(maxSilent<=300,"빈틈 "+maxSilent);ok(maxOn==2,"겹침 "+maxOn);
    int play=0;for(String l:Rec.log)if(l.contains(" 재생")&&l.contains("/"))play++;ok(play==Station.r.plan.items.size(),"모든 순서를 한 번씩 "+play);ok(Library.marked.size()==Station.r.plan.songs,"튼 곡 기록");ok(!PowerManager.last.held||true,"");
    System.out.println(c[0]+" "+len+"분: 순서 "+play+", 빈틈 최대 "+maxSilent+"ms, "+Handler.now/60000+"분 지점까지 · "+Rec.log.get(Rec.log.size()-1).trim()); r.onDestroy(); ok(MediaPlayer.live.isEmpty(),"플레이어 모두 닫힘 "+MediaPlayer.live.size()); }
   // 깨진 곡은 건너뛴다
@@ -22,6 +22,17 @@ public class S{ static int n; static void ok(boolean b,String s){if(!b){for(Stri
   // 인터넷이 두 번 끊겼다가 이어짐 / 끝내 안 됨
   fresh();Station.fail=2;r.onStartCommand(air("night"),0,1);run(60000);ok(r.playing,"세 번째에 시작");r.onDestroy();
   fresh();Station.fail=9;r.onStartCommand(air("night"),0,1);run(120000);ok(r.stopped&&Radio.trouble.contains("인터넷"),"못 하면 까닭");Station.fail=0;r.onDestroy();
+  // 낭독 채널
+  {Station.Ready keep=Station.r;Station.Ready q=new Station.Ready();q.show=new Show();q.show.ch="space";q.show.date="2026-12-26";q.show.corner="x";String L="../../literarymorning/literarymorning.github.io/";
+   for(Space.Entry e:Space.order(Space.index(new String(Files.readAllBytes(Paths.get(L+"essays.json")),"UTF-8")),new HashMap<String,Long>(),null).subList(0,3)){Show.Talk t=Space.talk(e,new String(Files.readAllBytes(Paths.get(L+"essays/"+e.date+".json")),"UTF-8"));q.show.talks.add(t);MediaPlayer.dur.put("/v/"+t.url.substring(t.url.lastIndexOf('/')+1),(int)(t.sec*1000));}
+   q.plan=Plan.of(q.show,Library.songs,0,60,new HashMap<String,Long>(),1800000000000L);fresh();Station.r=q;r.onStartCommand(air("space"),0,1);run(100*60000L);ok(r.stopped&&maxSilent<=300&&Station.heard.size()==2,"낭독 "+Station.heard+" "+maxSilent);System.out.println("space: 빈틈 최대 "+maxSilent+"ms, "+Rec.log.get(Rec.log.size()-1).trim());r.onDestroy();
+   // 끝없는 채널: 세 시간, 도중에 날씨가 바뀜
+   for(String sc:new String[]{"walk","weather"}){Station.Ready w=new Station.Ready();w.show=new Show();w.show.ch="now";w.show.date="2026-12-26";w.show.corner="Now";w.plan=new Plan();w.plan.scene=sc;for(Song s:Library.songs)s.mood=Arrays.asList(Mood.KEYS.get(Integer.parseInt(s.path)%11));Weather.sky="rain";Station.more(null,w.plan,14);
+    fresh();Station.r=w;r.onStartCommand(air("now"),0,1);run(60*60000L);int was=r.at;Weather.sky="snow";run(120*60000L);ok(r.playing&&!r.stopped&&maxSilent<=300&&r.at>40&&w.plan.items.size()>r.at+5,"끝없이 "+sc+" "+r.at+" "+maxSilent);
+    if(sc=="weather")for(int i=was+4;i<w.plan.items.size();i++)ok(Mood.fit(w.plan.items.get(i).song.mood,Arrays.asList("tender","warm"))>0,"눈으로 바뀐 뒤 "+i);
+    for(int i=1;i<w.plan.items.size();i++)ok(w.plan.items.get(i).no==w.plan.items.get(i-1).no+1,"번호");System.out.println("now "+sc+": 세 시간에 "+r.at+"곡, 빈틈 최대 "+maxSilent+"ms");r.onDestroy();}
+   // 잠들기: 한 시간 뒤 스스로 멈춤
+   Station.Ready w=new Station.Ready();w.show=new Show();w.show.ch="now";w.show.date="2026-12-26";w.show.corner="Now";w.plan=new Plan();w.plan.scene="sleep";Station.more(null,w.plan,14);fresh();Station.r=w;r.onStartCommand(air("now"),0,1);run(59*60000L);ok(r.playing,"아직 나옴");run(2*60000L);ok(!r.playing&&Radio.sleepMin==0,"한 시간 뒤 멈춤");r.onDestroy();Station.r=keep;}
   // 단추와 소리 양보
   fresh();r.onStartCommand(new Intent(Radio.PLAY).put("ch","night"),0,1);run(30000);ok(r.playing&&r.at==1,"인사말 "+r.at);
   Context.am.l.onAudioFocusChange(-2);run(5000);ok(!r.playing&&!MediaPlayer.any(),"통화가 오면 멈춤");Context.am.l.onAudioFocusChange(1);run(1000);ok(r.playing,"끝나면 이어서");

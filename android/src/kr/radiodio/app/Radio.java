@@ -34,7 +34,10 @@ public final class Radio extends Service {
     static int sleepMin;
     static long sleepAt;
 
-    static void sleep(int min) { sleepMin = min; sleepAt = 0; if (me != null) me.volume(); }
+    /** Sleep을 고르면 저절로 켜지는 한 시간 */
+    private static boolean ownTimer;
+
+    static void sleep(int min) { sleepMin = min; ownTimer = false; sleepAt = 0; if (me != null) me.volume(); }
 
     /** 소리 하나. 둘을 번갈아 쓰며 겹쳐 넘긴다 */
     private static final class Deck { MediaPlayer mp; int i; boolean done; }
@@ -48,7 +51,8 @@ public final class Radio extends Service {
     private volatile int token;
     private int fails, beat;
     /** 남은 순서를 하나도 열 수 없음 */
-    private boolean dry, studying;
+    private boolean dry, studying, studyingNow;
+    private String told;
     private boolean ducked, resumeAfter, counted;
     private volatile boolean gone;
     private long began, pausedAt;
@@ -128,7 +132,7 @@ public final class Radio extends Service {
             final Station.Ready got = r; final String no = why;
             h.post(new Runnable() { @Override public void run() {
                 if (t != token || gone) return;
-                boolean empty = got != null && got.show.voiced() == 0;
+                boolean empty = got != null && !ch.equals("now") && got.show.voiced() == 0;
                 if (got != null && !empty && !got.plan.items.isEmpty()) { take(got, start); return; }
                 String w = got == null ? "불러오지 못함(" + no + ")"  : empty ? "목소리가 아직 없음" : "틀 것이 없음";
                 Rec.add(w + " · " + (turn + 1) + "번째");
@@ -136,7 +140,7 @@ public final class Radio extends Service {
                     h.postDelayed(new Runnable() { @Override public void run() { if (t == token && !gone) prepareShow(start, turn + 1); } }, 3000);
                     return;
                 }
-                trouble = empty ? "목소리가 아직 만들어지지 않았어요. 조금 뒤에 다시 눌러 주세요." : "방송을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.";
+                trouble = got != null && !got.plan.note.isEmpty() ? got.plan.note : empty ? "목소리가 아직 만들어지지 않았어요. 조금 뒤에 다시 눌러 주세요." : "방송을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.";
                 end(w);
             } });
         } });
@@ -152,9 +156,11 @@ public final class Radio extends Service {
             + " · 음악 허용 " + (Library.allowed(this) ? "됨" : "안 됨") + " · 소리 차례 " + (f == AudioManager.AUDIOFOCUS_REQUEST_GRANTED ? "받음" : "거절됨") + " · 음량 " + am.getStreamVolume(AudioManager.STREAM_MUSIC) + "/" + am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
         session.setActive(true);
         study();
-        final Show s = show; final int t = token;
+        final Plan s = plan;
+        if ("sleep".equals(s.scene) && sleepMin == 0) { sleepMin = 60; ownTimer = true; }
+        else if (ownTimer && !"sleep".equals(s.scene)) { sleepMin = 0; sleepAt = 0; ownTimer = false; }
         fetcher.execute(new Runnable() { @Override public void run() {        // 목소리를 미리 받아 두어 도중에 인터넷이 끊겨도 이어지게
-            for (Show.Talk k : s.talks) if (k.url != null && t == token) try { Net.voice(Radio.this, k.url); } catch (Exception e) { Rec.add("목소리 미리 받기 실패: " + e.getMessage()); }
+            for (Plan.Item k : s.items) if (k.kind == Plan.TALK && s == plan && !gone) try { Net.voice(Radio.this, k.talk.url); } catch (Exception e) { Rec.add("목소리 미리 받기 실패: " + e.getMessage()); }
         } });
         go(Math.max(0, Math.min(start, plan.items.size() - 1)), false);
     }
@@ -237,6 +243,7 @@ public final class Radio extends Service {
         say("");
         h.removeCallbacks(tick); h.post(tick);
         load(at + 1, false);
+        more();
     }
 
     private final Runnable tick = new Runnable() { @Override public void run() {
@@ -246,13 +253,39 @@ public final class Radio extends Service {
         if (sleepMin > 0 && sleepAt == 0) sleepAt = clock + sleepMin * 60000L;
         if (sleepMin > 0 && clock >= sleepAt) { sleepMin = 0; sleepAt = 0; pause("잠들기 타이머"); return; }
         if (p > 30000 && !counted) { counted = true; Plan.Item x = plan.items.get(at); if (x.kind == Plan.SONG) mark(x.song); }
+        Plan.Item y = plan.items.get(at);
+        if (y.kind == Plan.TALK && y.talk.read && d > 0 && p > d * 0.8 && !y.talk.key.equals(told)) { told = y.talk.key; Station.markHeard(this2(), told); }
         volume();
         if (d > 0 && nxt != null && nxt.i > at && d - p <= Plan.lead(ch, plan.items.get(at), plan.items.get(nxt.i)) * 1000 && d - p > 0) { go(nxt.i, true); return; }
         if (ui != null && ++beat % 5 == 0) ui.changed();
         h.postDelayed(this, 200);
     } };
 
-    private void mark(final Song s) { fetcher.execute(new Runnable() { @Override public void run() { Library.markPlayed(Radio.this, s); } }); }
+    private Radio this2() { return this; }
+
+    /** Now: 끝나 가면 뒤에 더 붙이고, 날씨가 바뀌었으면 그 뒤를 새로 고른다 */
+    private void more() {
+        final Plan p = plan;
+        if (p == null || p.scene == null || studyingNow) return;
+        final boolean sky = p.scene.equals("weather");
+        if (!sky && p.items.size() - 1 - at >= 6) return;
+        studyingNow = true;
+        fetcher.execute(new Runnable() { @Override public void run() {
+            if (sky) Weather.refresh(Radio.this);
+            Library.songs(Radio.this);
+            h.post(new Runnable() { @Override public void run() {
+                studyingNow = false;
+                if (p != plan || gone) return;
+                boolean turned = sky && Weather.sky != null && !Weather.sky.equals(p.sky);
+                if (turned) while (p.items.size() > at + 2) p.items.remove(p.items.size() - 1);
+                if (turned && !p.items.isEmpty()) p.songs = p.items.get(p.items.size() - 1).no;
+                if (p.items.size() - 1 - at < 6) Station.more(Radio.this, p, 10);
+                if (ui != null) ui.changed();
+            } });
+        } });
+    }
+
+    private void mark(final Song s) { final String c = ch; fetcher.execute(new Runnable() { @Override public void run() { Library.markPlayed(Radio.this, s, c); } }); }
 
     private void volume() {
         if (cur == null || plan == null) return;
@@ -371,7 +404,7 @@ public final class Radio extends Service {
 
     private android.app.Notification note() {
         Plan.Item x = plan == null || at < 0 ? null : plan.items.get(at);
-        String name = ch.equals("drive") ? "Drive" : "Night";
+        String name = Character.toUpperCase(ch.charAt(0)) + ch.substring(1);
         return Notes.air(this, ch, x == null ? "RADIODIO " + name : x.label(), x == null ? "방송을 준비하고 있어요" : x.kind == Plan.SONG ? x.song.artist : name + " · " + show.corner, playing, session);
     }
 

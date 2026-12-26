@@ -26,5 +26,5 @@ final class Knob extends View {
         a.start();
     }
 
-    @Override protected void onDraw(Canvas c) { Art.knob(c, p, getWidth() / 2f, getHeight() / 2f, Math.min(getWidth(), getHeight()) * 0.42f, skin, turn, open); }
+    @Override protected void onDraw(Canvas c) { Art.knob(c, p, getWidth() / 2f, getHeight() / 2f, Math.min(getWidth(), getHeight()) * 0.4f, skin, turn, open); }
 }

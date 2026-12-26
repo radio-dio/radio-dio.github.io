@@ -25,8 +25,10 @@ final class Net {
     }
 
     /** 없는 것(404)은 null */
-    static String text(String u) throws IOException {
-        HttpURLConnection c = open(u + "?t=" + System.currentTimeMillis() / 60000);
+    static String text(String u) throws IOException { return get(u + "?t=" + System.currentTimeMillis() / 60000); }
+
+    static String get(String u) throws IOException {
+        HttpURLConnection c = open(u);
         try {
             int s = c.getResponseCode();
             if (s == 404) return null;
@@ -56,7 +58,7 @@ final class Net {
     static synchronized File voice(Context c, String u) throws IOException {
         File dir = new File(c.getCacheDir(), "voice");
         dir.mkdirs();
-        File f = new File(dir, u.substring(u.lastIndexOf('/') + 1));
+        File f = new File(dir, u.substring(u.lastIndexOf('/') + 1).replaceAll("[^A-Za-z0-9._-]", "_"));
         if (f.length() > 1000) { f.setLastModified(System.currentTimeMillis()); return f; }
         File[] old = dir.listFiles();
         if (old != null) for (File x : old) if (System.currentTimeMillis() - x.lastModified() > 4 * 86400000L) x.delete();
