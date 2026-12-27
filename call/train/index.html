@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#1f2a3a">
+<title>내려야 한다</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231f2a3a'/%3E%3Cpath d='M5 8h22v14H5z' fill='%23dfe6e4'/%3E%3Cpath d='M12 8l4 9 4-9z' fill='%231f2a3a'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+/* 화면의 바탕은 아침이다. 7시 57분의 어둠에서 8시 10분으로 조금씩 밝아지다가, 그가 죽으면 다시 어두워진다. */
+:root{color-scheme:dark;--sky:#1f2a3a;--sky2:#2c3a4b;--fg:#eef1ee;--dim:#b9c4c8;--line:rgba(238,241,238,.28);--lamp:#e9e4c9;--stop:#b0452f;
+--sans:"Pretendard Variable",Pretendard,"Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;--batang:"Gowun Batang","KoPub Batang",Batang,serif;--pt:env(safe-area-inset-top,0px);--pb:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{margin:0;height:100%;background:var(--sky);color:var(--fg)}
+body{font:16px/1.65 var(--sans);word-break:keep-all;overflow-wrap:anywhere;-webkit-tap-highlight-color:transparent}
+button,input{font:inherit;color:inherit}button{background:none;border:0;padding:0;cursor:pointer}
+:focus-visible{outline:3px solid var(--lamp);outline-offset:3px}
+h1,h2,p{margin:0}
+section{position:fixed;inset:0;display:flex;flex-direction:column;padding:calc(28px + var(--pt)) 26px calc(28px + var(--pb));background:linear-gradient(var(--sky),var(--sky2))}
+section>*{width:100%;max-width:480px;margin-left:auto;margin-right:auto}
+/* 표지 */
+#cover{justify-content:flex-end}
+#cover h1{font:700 clamp(46px,14.5vw,76px)/1.12 var(--batang);letter-spacing:-.04em}
+#cover .sub{font:400 20px/1.6 var(--batang);margin-top:16px}
+#cover .how{margin-top:42px;font-size:15px;color:var(--dim)}
+.go{display:block;width:100%;min-height:58px;margin-top:20px;background:var(--fg);color:#1b2430;font-weight:650;font-size:18px;border-radius:3px}
+.go[disabled]{opacity:.45}
+.key{width:100%;min-height:50px;margin-top:18px;border:1px solid var(--line);background:rgba(0,0,0,.18);padding:0 14px;border-radius:3px}
+.key::placeholder,.msg input::placeholder{color:var(--dim);opacity:1}
+.small{font-size:14px;color:var(--dim);min-height:44px;text-align:left;text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--line)}
+.warn{margin-top:16px;color:#f3c9b8}
+/* 전화기 */
+.clock{font-variant-numeric:tabular-nums;font-weight:300;font-size:clamp(84px,27vw,132px);line-height:1;letter-spacing:-.045em;margin-top:2vh;display:flex;align-items:baseline}
+.clock small{font-size:.24em;font-weight:400;letter-spacing:0;margin-left:.35em;color:var(--dim);min-width:2em}
+.told{font:400 17.5px/1.65 var(--batang);margin-top:22px;flex:1;min-height:0;overflow-y:auto;scrollbar-width:none}.told p{margin-bottom:9px;animation:rise 1.4s ease-out}.told p.old{opacity:.62}@keyframes rise{from{opacity:0}}
+.who{margin-top:14px;border-top:1px solid var(--line);padding-top:20px}
+.who h2{font:700 34px/1.2 var(--batang)}
+.who p{color:var(--dim);font-size:15px;margin-top:4px;min-height:1.65em}
+.keys{display:grid;grid-template-columns:1.5fr 1fr;gap:10px;margin-top:18px}
+.keys button,.send{min-height:58px;border-radius:3px;font-weight:650;font-size:17px}
+.keys .call{background:var(--fg);color:#1b2430}.keys .txt{border:1px solid var(--fg)}
+.keys .red{background:var(--stop);color:#fff;grid-column:1/-1}
+.foot{display:flex;justify-content:space-between;gap:14px;margin-top:8px}
+/* 문자·기억 */
+.sheet{padding-bottom:0}.sheet header{display:flex;justify-content:space-between;align-items:center;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.sheet h2{font:700 24px/1.3 var(--batang)}.tm{font-variant-numeric:tabular-nums;font-size:20px}#ring .tm{font-size:26px;margin-top:6vh}#ring h2{margin-top:12vh!important}.sheet header button{min-height:44px;font-weight:600}
+.roll{flex:1;overflow-y:auto;padding:16px 0 24px}
+.b{max-width:82%;padding:10px 14px;margin:0 0 4px;border-radius:3px;width:fit-content;line-height:1.55}
+.b.me{margin-left:auto;background:var(--fg);color:#1b2430}.b.him{background:rgba(0,0,0,.28)}
+.r{font-size:13.5px;color:var(--dim);margin-bottom:14px;text-align:right}
+.msg{display:flex;gap:8px;padding:12px 0 calc(16px + var(--pb));border-top:1px solid var(--line)}
+.msg input{flex:1;min-height:50px;border:0;border-radius:3px;background:rgba(0,0,0,.28);padding:0 14px}
+.send{min-height:50px;min-width:72px;background:var(--fg);color:#1b2430}
+.day{font:700 19px/1.5 var(--batang);margin:26px 0 8px;padding-top:18px;border-top:1px solid var(--line)}.day:first-child{margin-top:0;padding-top:0;border:0}
+.l{display:grid;grid-template-columns:52px 1fr;gap:10px;padding:4px 0;line-height:1.6}.l time{font-variant-numeric:tabular-nums;color:var(--dim);font-size:14px;padding-top:2px}
+.l.me p{color:var(--dim)}.l b{font-weight:650;margin-right:.5em}
+/* 통화 */
+#call{background:#0c1117;padding:0}#call>*{max-width:none}
+#view{position:absolute;inset:0;width:100%;height:100%}
+#call .clock{position:absolute;left:26px;right:26px;top:calc(20px + var(--pt));width:auto;margin:0;font-size:62px;text-shadow:0 1px 14px rgba(0,0,0,.6)}
+#call .name{position:absolute;right:26px;width:auto;top:calc(40px + var(--pt));font:700 22px/1.2 var(--batang)}
+.words{position:absolute;left:0;right:0;bottom:calc(118px + var(--pb));padding:0 24px;text-align:center;text-shadow:0 1px 3px #000,0 0 16px rgba(0,0,0,.7)}
+.mine{font-size:14.5px;line-height:1.5;color:var(--dim);min-height:1.5em;max-width:30em;margin:0 auto 8px}
+.cap{font-size:21px;line-height:1.5;font-weight:550;min-height:3em;max-width:24em;margin:0 auto;transition:opacity .5s}.cap.gone{opacity:0}.cap i{font-style:normal;visibility:hidden}
+.ctl{position:absolute;left:0;right:0;bottom:calc(28px + var(--pb));display:flex;justify-content:center;gap:14px}
+.ctl button{min-height:56px;min-width:104px;font-weight:650;border-radius:3px;padding:0 18px}.ctl .hang{background:var(--stop);color:#fff}
+.say{position:absolute;left:0;right:0;top:44%;text-align:center;padding:0 28px;font-size:17px;text-shadow:0 1px 8px #000}
+#call .msg{position:absolute;left:0;right:0;bottom:0;padding:12px 14px calc(12px + var(--pb));background:#0c1117;border:0}
+#call:has(.msg:not([hidden])) .ctl{bottom:calc(82px + var(--pb))}#call:has(.msg:not([hidden])) .words{bottom:calc(158px + var(--pb))}
+/* 걸려 온 전화 */
+#ring{justify-content:space-between;text-align:center}#ring h2{font:700 46px/1.2 var(--batang);margin-top:18vh}#ring .go{animation:buzz 1.5s infinite}
+@keyframes buzz{0%,42%,100%{transform:none}4%,12%,20%,28%,36%{transform:translateX(-3px)}8%,16%,24%,32%,40%{transform:translateX(3px)}}
+/* 8시 10분 */
+#dead{background:#000;justify-content:center;align-items:center}#dead .clock{margin:0;justify-content:center}#dead .clock small{display:none}
+#dead p{font:400 19px/1.7 var(--batang);text-align:center;min-height:1.7em;margin-top:22px}
+#end{justify-content:center;background:linear-gradient(#5d7080,#8d9a98)}#end p{font:400 22px/1.75 var(--batang)}#end .n{margin-top:26px;font-size:17px;font-family:var(--sans)}
+@media (prefers-reduced-motion:reduce){#ring .go,.told p{animation:none}.cap{transition:none}}
+</style>
+</head>
+<body>
+<section id="cover"></section>
+<section id="phone" hidden>
+  <div class="clock" id="clk"><span></span><small></small></div><div class="told" id="told" role="log" aria-live="polite"></div>
+  <div class="who"><h2 id="him"></h2><p id="stat" role="status"></p>
+    <div class="keys" id="kIdle"><button class="call" id="bCall">전화 걸기</button><button class="txt" id="bText">문자</button></div>
+    <div class="keys" id="kRing" hidden><button class="red" id="bCancel">끊기</button></div>
+    <div class="foot"><button class="small" id="bWait"></button><button class="small" id="bMem">지난 아침</button></div></div>
+</section>
+<section id="text" class="sheet" hidden><header><h2 id="tHim"></h2><span class="tm"></span><button id="tX">닫기</button></header><div class="roll" id="tRoll"></div><form class="msg" id="tForm"><input id="tIn" autocomplete="off" enterkeyhint="send" placeholder="문자" aria-label="문자"><button class="send">보내기</button></form></section>
+<section id="mem" class="sheet" hidden><header><h2>지난 아침</h2><button id="mX">닫기</button></header><div class="roll" id="mRoll"></div></section>
+<section id="ring" hidden><div><p class="tm"></p><h2 id="rHim"></h2></div><button class="go" id="bPick">전화 받기</button></section>
+<section id="call" hidden><canvas id="view" aria-hidden="true"></canvas><div class="clock" id="clk2"><span></span><small></small></div><div class="name" id="cHim"></div><p class="say" id="say" role="status"></p>
+  <div class="words"><p class="mine" id="mine"></p><p class="cap gone" id="cap"></p></div>
+  <div class="ctl" id="ctl"><button id="bType">글로 말하기</button><button class="hang" id="bHang">끊기</button></div>
+  <form class="msg" id="ask" hidden><input id="askT" autocomplete="off" enterkeyhint="send" placeholder="할 말을 쓰세요" aria-label="할 말"><button class="send">말하기</button></form></section>
+<section id="dead" hidden><div class="clock"><span>8:10</span><small></small></div><p id="again" role="status"></p></section>
+<section id="end" hidden></section>
+<script src="story.js"></script><script src="view.js"></script><script src="line.js"></script><script src="app.js"></script>
+</body>
+</html>
