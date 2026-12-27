@@ -532,8 +532,15 @@ public final class MainActivity extends Activity implements Radio.Ui {
 
     private Plan plan() { if (mine() && Radio.me.plan != null) return Radio.me.plan; Station.Ready p = Station.peek(ch); return p == null ? null : p.plan; }
 
-    /** 오늘 순서. 누르면 그리로 */
+    /** 지난 회가 위, 오늘 순서가 아래 */
     private void list() {
+        boolean past = past();
+        if (past && plan() != null) title("Track list", 28);
+        tracks();
+    }
+
+    /** 오늘 순서. 누르면 그리로 */
+    private void tracks() {
         Plan p = plan();
         int at = mine() && Radio.me.plan != null ? Radio.me.at : first();
         for (int i = p != null && p.scene != null ? Math.max(0, at - 4) : 0; p != null && i < p.items.size(); i++) {
@@ -544,9 +551,13 @@ public final class MainActivity extends Activity implements Radio.Ui {
             int s = (int) Math.round(x.sec());
             line(x.label(), song ? x.song.artist : "", s / 60 + ":" + (s % 60 < 10 ? "0" : "") + s % 60, i == at, song, new Runnable() { @Override public void run() { open(-1); jump(k); } });
         }
+    }
+
+    /** 지난 회(Space는 글 목록). 있으면 true */
+    private boolean past() {
         Station.Ready r = Station.peek(ch);
-        if (r == null || r.past.isEmpty()) return;
-        title(ch.equals("space") ? "Essays" : "Past shows", 28);
+        if (r == null || r.past.isEmpty()) return false;
+        title(ch.equals("space") ? "Essays" : "Past shows", 8);
         Map<String, Long> heard = ch.equals("space") ? Station.heard(this) : null;
         for (final String[] e : r.past) {
             String day = e[0].substring(5).replace('-', '.');
@@ -556,6 +567,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
                 Station.forget(MainActivity.this, ch); startAt = -1; open(-1); load();
             } });
         }
+        return true;
     }
 
     private void line(String name, String under, String right, boolean on, boolean light, final Runnable go) {
