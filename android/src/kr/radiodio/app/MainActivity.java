@@ -508,10 +508,8 @@ public final class MainActivity extends Activity implements Radio.Ui {
             o.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { saveKey(); leftOut(); } });
             inside.addView(o, lp(-1, -2, 0, dp(16)));
         }
-        TextView bring = fat("지금 라디오에서 가져오기");
-        bring.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Show.SITE + "send/"))); } catch (RuntimeException e) { open(-1); tell("크롬을 열지 못했어요"); }
-        } });
+        TextView bring = fat("새 곡 찾기");
+        bring.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Buzz.tick(MainActivity.this); seek(); } });
         inside.addView(bring, lp(-1, -2, 0, dp(10)));
         title("Gemini key", 22);
         keyBox = new EditText(this);
@@ -520,6 +518,23 @@ public final class MainActivity extends Activity implements Radio.Ui {
         keyBox.setText(Station.prefs(this).getString("key", ""));
         keyBox.setBackground(box(Skin.mix(skin.screen, 0xff000000, 0.35f), 12)); keyBox.setPadding(dp(14), 0, dp(14), 0); keyBox.setMinHeight(dp(50));
         inside.addView(keyBox, lp(-1, -2, 0, dp(8)));
+    }
+
+    private boolean seeking;
+
+    /** 폰의 음악을 바로 다시 훑는다 */
+    private void seek() {
+        if (seeking) return;
+        if (!Library.allowed(this)) { tell("먼저 음악을 허용해 주세요"); return; }
+        seeking = true;
+        new Thread() { @Override public void run() {
+            final int[] n = Library.again(MainActivity.this);
+            h.post(new Runnable() { @Override public void run() {
+                seeking = false;
+                tell(n == null ? "폰의 음악을 읽지 못했어요" : n[0] == 0 && n[1] == 0 ? "새 곡이 없어요. 모두 " + nn(n[2]) + "곡" : (n[0] > 0 ? "새 곡 " + nn(n[0]) + "곡을 넣었어요. " : "") + (n[1] > 0 ? "사라진 곡 " + nn(n[1]) + "곡을 뺐어요. " : "") + "모두 " + nn(n[2]) + "곡");
+                if (n != null && n[0] > 0) { measure(); tag(); }
+            } });
+        } }.start();
     }
 
     /** 앱에 들지 않은 파일을 까닭별로 */
@@ -531,7 +546,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
         back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { fill(1); panel.scrollTo(0, 0); } });
         top.addView(back); inside.addView(top, lp(-1, -2, 0, 0));
         List<Left> all = Library.left;
-        String s = Library.compared ? "크롬 라디오에는 있고 이 앱에는 없는 곡 " + nn(all.size()) : "폰의 소리 파일 가운데 뺀 것 " + nn(all.size()) + "\n「지금 라디오에서 가져오기」를 한 번 더 하면 크롬 라디오와 견주어 보여 줘요";
+        String s = "폰의 소리 파일 가운데 뺀 것 " + nn(all.size());
         TextView t = text(s, 15, INK, body); t.setLineSpacing(0, 1.45f); inside.addView(t, lp(-1, -2, 0, dp(14)));
         List<Left> bell = new ArrayList<Left>(), timed = new ArrayList<Left>();
         for (Left x : Library.added) (x.bell ? bell : timed).add(x);

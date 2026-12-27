@@ -40,8 +40,23 @@ final class Library {
         return new ArrayList<Song>(songs);
     }
 
+    /** 바로 다시 훑는다. {늘어난 곡, 사라진 곡, 모두}. 못 읽었으면 null */
+    static synchronized int[] again(Context c) {
+        if (!allowed(c)) return null;
+        java.util.Set<String> was = new java.util.HashSet<String>(), now = new java.util.HashSet<String>();
+        for (Song s : songs.isEmpty() ? songs(c) : songs) was.add(s.path);      // songs(c)는 오래되면 스스로 다시 훑어서, 늘어난 수를 놓친다
+        scan(c);
+        for (Song s : songs) now.add(s.path);
+        if (now.isEmpty() && !was.isEmpty()) return null;
+        int all = now.size(), gone = 0;
+        for (String p : was) if (!now.remove(p)) gone++;
+        return new int[]{now.size(), gone, all};
+    }
+
     /** 화면에서 자주 부르므로 기다리지 않는다 */
     static int[] count() { List<Song> a = songs; int n = 0; for (Song s : a) if (s.bpm != 0) n++; return new int[]{n, a.size()}; }
+    /** 물어보았으나 제미나이도 모르는 곡 */
+    private static int blank() { int n = 0; for (Song s : songs) if (s.mood != null && s.mood.isEmpty()) n++; return n; }
     static int moods() { int n = 0; for (Song s : songs) if (s.mood != null) n++; return n; }
 
     private static void scan(Context c) {
@@ -82,7 +97,7 @@ final class Library {
         finally { if (q != null) q.close(); }
         songs = out; scanned = System.currentTimeMillis();
         int[] n = count();
-        Rec.add("곡 " + n[1] + "개(잰 곡 " + n[0] + ") 목록 " + (scanned - t0) + "ms");
+        Rec.add("곡 " + n[1] + "개(잰 곡 " + n[0] + ") 목록 " + (scanned - t0) + "ms · 분위기 " + moods() + ", 그 가운데 모르는 곡 " + blank());
         all = rows; compare(c);
     }
 
@@ -108,30 +123,17 @@ final class Library {
     static volatile List<Left> added = new ArrayList<Left>();
 
     private static List<Left> all = new ArrayList<Left>();
-    /** 앱에 들지 않은 파일. 크롬 라디오의 목록을 받은 뒤에는 그것과 견준 것 */
+    /** 앱에 들지 않은 폰의 소리 파일 */
     static volatile List<Left> left = new ArrayList<Left>();
-    static volatile boolean compared;
 
     private static void compare(Context c) {
-        List<String> web = lines(new File(c.getFilesDir(), "web.tsv"));
         List<Left> more = new ArrayList<Left>();
         int b = 0;
         for (Left x : all) if (x.why == null && (x.bell || x.timed)) { more.add(x); if (x.bell) b++; }
         added = more;
         Rec.add("새로 넣은 곡 " + more.size() + ": 알람·벨소리로만 있던 곡 " + b + ", 길이를 다시 읽은 곡 " + (more.size() - b));
-        left = Left.out(all, web); compared = !web.isEmpty();
-        Rec.add("뺀 곡 " + left.size() + (compared ? "(크롬 라디오와 견줌)" : "") + ": " + Left.sum(left));
-    }
-
-    /** 크롬 라디오가 아는 파일의 경로와 크기를 남긴다 */
-    private static void web(Context c, String text) {
-        StringBuilder s = new StringBuilder();
-        for (String l : text.split("\r?\n")) { String[] a = l.split("\t", -1); if (a.length >= 7) s.append(a[0]).append('\t').append(a[1]).append('\n'); }
-        try {
-            FileOutputStream o = new FileOutputStream(new File(c.getFilesDir(), "web.tsv"));
-            try { o.write(s.toString().getBytes("UTF-8")); } finally { o.close(); }
-        } catch (Exception e) { Rec.add("저장하지 못함: " + e); }
-        compare(c);
+        left = Left.out(all, new ArrayList<String>());
+        Rec.add("뺀 곡 " + left.size() + ": " + Left.sum(left));
     }
 
     private static List<String> lines(File f) {
@@ -196,7 +198,6 @@ final class Library {
     static int[] take(Context c, String text) {
         List<Song> got = Merge.into(songs(c), text);
         if (got == null) return null;
-        synchronized (Library.class) { web(c, text); }
         int b = 0, m = 0;
         StringBuilder t = new StringBuilder(), o = new StringBuilder();
         for (Song s : got) {
