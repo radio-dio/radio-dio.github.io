@@ -507,7 +507,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
         if (pace) title("Tempo", 18);
         if (pace) choose(new String[]{"Fast", "Mid", "Slow"}, 2 - Station.tempo(this, ch), new Choice() { @Override public void pick(int i) { Station.prefs(MainActivity.this).edit().putInt("tempo_" + ch, 2 - i).apply(); if (ch.equals("now")) rescene(); else replan(); } });
         counts = text(countText(), 16, INK, body); counts.setLineSpacing(0, 1.5f); inside.addView(counts, lp(-1, -2, 0, dp(22)));
-        TextView bring = fat("새 곡 찾기");
+        TextView bring = fat("음악 찾기");
         bring.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Buzz.tick(MainActivity.this); seek(); } });
         inside.addView(bring, lp(-1, -2, 0, dp(16)));
         title("Gemini key", 22);
@@ -526,13 +526,13 @@ public final class MainActivity extends Activity implements Radio.Ui {
         if (seeking) return;
         if (!Library.allowed(this)) { tell("먼저 음악을 허용해 주세요"); return; }
         seeking = true;
-        tell("새 곡을 찾고 있어요");
+        tell("음악을 찾고 있어요");
         final long t0 = System.currentTimeMillis();
         new Thread() { @Override public void run() {
             final int[] n = Library.again(MainActivity.this);
             h.postDelayed(new Runnable() { @Override public void run() {
                 seeking = false;
-                tell(n == null ? "폰의 음악을 읽지 못했어요" : n[0] == 0 && n[1] == 0 ? "추가할 곡이 없어요. 모두 " + nn(n[2]) + "곡" : (n[0] > 0 ? "새 곡 " + nn(n[0]) + "곡을 넣었어요. " : "") + (n[1] > 0 ? "사라진 곡 " + nn(n[1]) + "곡을 뺐어요. " : "") + "모두 " + nn(n[2]) + "곡");
+                tell(n == null ? "폰의 음악을 읽지 못했어요" : n[0] == 0 && n[1] == 0 ? "추가할 곡이 없어요. 모두 " + nn(n[2]) + "곡" : (n[0] > 0 ? nn(n[0]) + "곡을 추가했어요. " : "") + (n[1] > 0 ? "사라진 곡 " + nn(n[1]) + "곡을 뺐어요. " : "") + "모두 " + nn(n[2]) + "곡");
                 if (n != null && n[0] > 0) { measure(); tag(); }
             } }, Math.max(0, 1500 - (System.currentTimeMillis() - t0)));      // 찾는다는 안내를 읽을 틈
         } }.start();
