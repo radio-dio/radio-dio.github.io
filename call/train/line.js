@@ -4,8 +4,8 @@ const WSS = (LOCAL && qs.get('ws')) || 'wss://generativelanguage.googleapis.com/
 const MODELS = ['gemini-4-live', 'gemini-3.8-live', 'gemini-live-1'];
 const ls = { get(k) { try { return localStorage.getItem('call-' + k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem('call-' + k, v); } catch (e) {} } };
 const getKey = () => { let r = null; try { r = localStorage.getItem('nightradio-key'); } catch (e) {} return (ls.get('key') || r || '').trim(); };
-let logs = []; try { logs = JSON.parse(ls.get('train-log') || '[]'); } catch (e) {}
-function log(s) { logs.push(new Date().toLocaleString('ko-KR', {hour12: false}) + ' ' + String(s).replace(/key=[^&\s]+/g, 'key=…').slice(0, 300)); logs = logs.slice(-120); ls.set('train-log', JSON.stringify(logs)); }
+let logs = []; try { logs = JSON.parse(ls.get(window.GAME_LOG || 'train-log') || '[]'); } catch (e) {}
+function log(s) { logs.push(new Date().toLocaleString('ko-KR', {hour12: false}) + ' ' + String(s).replace(/key=[^&\s]+/g, 'key=…').slice(0, 300)); logs = logs.slice(-120); ls.set(window.GAME_LOG || 'train-log', JSON.stringify(logs)); }
 class Fail extends Error { constructor(kind, msg) { super(msg || kind); this.kind = kind; } }
 const kindOf = (code, r) => /api[_ ]?key|credential|unauth|unregistered/i.test(r) ? 'key' : /quota|exhaust|rate.?limit|billing|paid|credit|too many/i.test(r) ? 'quota' : (code === 1007 || code === 1008 || /invalid|unsupported|not found|not support/i.test(r)) ? 'form' : 'net';
 const quota = { list() { try { const q = JSON.parse(ls.get('quota') || '{}'); return Date.now() - (q.at || 0) < 3600e3 ? q.m || [] : []; } catch (e) { return []; } }, add(m) { ls.set('quota', JSON.stringify({at: Date.now(), m: [...new Set([...this.list(), m])]})); } };
@@ -43,7 +43,7 @@ async function connect(c) {
 
 /* 한 통화의 소리와 말. on: heard(내 말), spoke(그의 말 한 토막 끝), blocked, lost(kind), pickup */
 class Call {
-  constructor(ctx, c, on) { Object.assign(this, {ctx, c, on, turn: null, me: null, lastMe: null, pend: '', out: [], playAt: 0, quietAt: 0, nudges: 0, micAt: 0, deaf: 0, cueing: false, muted: false, over: false, line: null, queue: null, busy: false});
+  constructor(ctx, c, on) { Object.assign(this, {ctx, c, on, turn: null, me: null, lastMe: null, pend: '', out: [], playAt: 0, quietAt: 0, nudges: 0, micAt: 0, deaf: 0, cueing: false, muted: false, silent: false, busyGen: false, over: false, line: null, queue: null, busy: false});
     const hp = ctx.createBiquadFilter(), lp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 190; lp.type = 'lowpass'; lp.frequency.value = 4600; this.voice = ctx.createGain(); this.voice.connect(hp); hp.connect(lp); lp.connect(ctx.destination); }
   async mic() {
     this.media = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1}});
@@ -54,12 +54,14 @@ class Call {
   attach(line) { this.line = line; line.onmsg = m => { if (!this.over && this.line === line) this.receive(m); }; line.onend = k => { if (this.over || this.line !== line) return; if (k === 'quota') quota.add(line.model); this.relink(); }; if (this.queue) { const q = this.queue; this.queue = null; q.forEach(m => line.send(m)); } }
   async relink() { if (this.busy) return; this.busy = true; this.queue = []; this.flush(); const old = this.line; try { const l = await connect(this.c); if (this.over) return l.close(); this.attach(l); old.close(); if (!this.turn) this.quietAt = this.ctx.currentTime; } catch (e) { this.queue = null; if (!this.over) this.on.lost(e.kind); } finally { this.busy = false; } }
   cue(text) { this.cueing = true; this.quietAt = 0; if (this.turn && !this.turn.over) this.deaf = this.ctx.currentTime + 1.5; if (this.turn) this.cut(); if (this.line) this.line.send({clientContent: {turns: [{role: 'user', parts: [{text}]}], turnComplete: true}}); }
+  wake(text) { this.silent = false; this.flush(); this.me = null; this.cue(text); if (this.busyGen) this.deaf = this.ctx.currentTime + 1.5; this.busyGen = false; }
   type(t) { if (this.turn) { if (!this.turn.over) this.deaf = this.ctx.currentTime + 1.5; this.cut(); } if (this.me && !this.me.t.trim()) this.drop(this.me); this.me = this.add('me', t); this.nudges = 0; this.quietAt = 0; this.on.heard(t, t); this.line.send({clientContent: {turns: [{role: 'user', parts: [{text: t}]}], turnComplete: true}}); }
   add(who, t) { const n = {who, t: t || '', at: this.on.time()}; this.c.said.push(n); return n; }
   drop(n) { const i = this.c.said.indexOf(n); if (i >= 0) this.c.said.splice(i, 1); }
   receive(m) {
     if (m.goAway) { if (!this.busy && parseFloat(m.goAway.timeLeft || '9') < 12) this.relink(); return; }
     const sc = m.serverContent; if (!sc) return; if (sc.inputTranscription && sc.inputTranscription.text) this.heard(sc.inputTranscription.text);
+    if (this.silent) { if (sc.modelTurn) this.busyGen = true; if (sc.turnComplete || sc.interrupted) this.busyGen = false; return; }   // 상대가 듣고만 있을 때
     if (this.deaf > this.ctx.currentTime) { if (sc.interrupted || sc.turnComplete) this.deaf = 0; return; }
     if (sc.interrupted) this.cut();
     for (const p of (sc.modelTurn && sc.modelTurn.parts) || []) if (p.inlineData && p.inlineData.data && /audio/.test(p.inlineData.mimeType || 'audio')) { this.begin(); this.play(p.inlineData.data, p.inlineData.mimeType); }
