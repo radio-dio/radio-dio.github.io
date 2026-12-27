@@ -1,7 +1,7 @@
 #!/bin/bash
 # 빌드 도구: apt install aapt dalvik-exchange apksigner zipalign libandroid-23-java libandroid-json-org-java
 set -e
-cd "$(dirname "$0")"; V=0.12; C=12; rm -rf out; mkdir -p out/cls out/t
+cd "$(dirname "$0")"; V=1.0; C=13; rm -rf out; mkdir -p out/cls out/t
 J=/usr/lib/android-sdk/platforms/android-23/android.jar; S=src/kr/radiodio/app
 printf 'package kr.radiodio.app;\n\nfinal class BuildInfo { static final String NAME = "%s"; }\n' $V > $S/BuildInfo.java
 javac -encoding UTF-8 -Xlint:-options -nowarn -cp /usr/share/java/json-latest.jar -d out/t $S/{Song,Names,Tempo,Show,Plan,Lines,Mood,Merge,Left,Spot,Quiet,Skin,Now,Space}.java test/T.java
@@ -12,5 +12,5 @@ dalvik-exchange --dex --min-sdk-version=26 --output=out/classes.dex out/cls
 python3 pack.py out/a.apk out/classes.dex out/b.apk
 zipalign -f -p 4 out/b.apk out/c.apk
 [ -f key.jks ] || keytool -genkeypair -keystore key.jks -storepass radiodio-test -alias k -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=radiodio test" 2>/dev/null
-apksigner sign --ks key.jks --ks-pass pass:radiodio-test --min-sdk-version 33 --v2-signing-enabled true --v3-signing-enabled true --out out/RADIODIO-Beta.apk out/c.apk
-apksigner verify --min-sdk-version 33 -v out/RADIODIO-Beta.apk | head -4
+apksigner sign --ks key.jks --ks-pass pass:radiodio-test --min-sdk-version 33 --v2-signing-enabled true --v3-signing-enabled true --out out/RADIODIO.apk out/c.apk
+apksigner verify --min-sdk-version 33 -v out/RADIODIO.apk | head -4

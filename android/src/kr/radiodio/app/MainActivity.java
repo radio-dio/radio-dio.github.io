@@ -201,7 +201,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
     }
 
     private void report() {
-        StringBuilder s = new StringBuilder("RADIODIO Beta " + BuildInfo.NAME + " · Android " + Build.VERSION.RELEASE + " · " + Build.MODEL + "\n");
+        StringBuilder s = new StringBuilder("RADIODIO " + BuildInfo.NAME + " · Android " + Build.VERSION.RELEASE + " · " + Build.MODEL + "\n");
         s.append(Rec.all());
         ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("RADIODIO", s));
         trouble = "재생 기록을 복사했어요. 대화에 붙여 넣어 주세요.";
