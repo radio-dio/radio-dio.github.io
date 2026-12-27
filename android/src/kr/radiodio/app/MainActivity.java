@@ -172,8 +172,12 @@ public final class MainActivity extends Activity implements Radio.Ui {
 
     private static String nn(int n) { return String.format(Locale.US, "%,d", n); }
 
+    private Toast toast;
+
     private void tell(final String s) {
-        if (opened >= 0) Toast.makeText(this, s, Toast.LENGTH_LONG).show();       // 메뉴가 열려 있으면 화면이 가려지므로
+        if (toast != null) toast.cancel();                    // 앞 안내가 남아 있으면 새 안내가 늦게 뜬다
+        toast = null;
+        if (opened >= 0) { toast = Toast.makeText(this, s, Toast.LENGTH_LONG); toast.show(); }       // 메뉴가 열려 있으면 화면이 가려지므로
         trouble = s; changed();
         h.postDelayed(new Runnable() { @Override public void run() { if (s.equals(trouble)) { trouble = ""; changed(); } } }, 8000);
     }
@@ -503,14 +507,9 @@ public final class MainActivity extends Activity implements Radio.Ui {
         if (pace) title("Tempo", 18);
         if (pace) choose(new String[]{"Fast", "Mid", "Slow"}, 2 - Station.tempo(this, ch), new Choice() { @Override public void pick(int i) { Station.prefs(MainActivity.this).edit().putInt("tempo_" + ch, 2 - i).apply(); if (ch.equals("now")) rescene(); else replan(); } });
         counts = text(countText(), 16, INK, body); counts.setLineSpacing(0, 1.5f); inside.addView(counts, lp(-1, -2, 0, dp(22)));
-        if (Library.allowed(this)) {
-            TextView o = tab("뺀 곡과 이유", 15); o.setTextColor(INK); o.setBackground(box(Skin.mix(skin.screen, 0xff000000, 0.35f), 25)); o.setMinHeight(dp(50));
-            o.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { saveKey(); leftOut(); } });
-            inside.addView(o, lp(-1, -2, 0, dp(16)));
-        }
         TextView bring = fat("새 곡 찾기");
         bring.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Buzz.tick(MainActivity.this); seek(); } });
-        inside.addView(bring, lp(-1, -2, 0, dp(10)));
+        inside.addView(bring, lp(-1, -2, 0, dp(16)));
         title("Gemini key", 22);
         keyBox = new EditText(this);
         keyBox.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -527,45 +526,16 @@ public final class MainActivity extends Activity implements Radio.Ui {
         if (seeking) return;
         if (!Library.allowed(this)) { tell("먼저 음악을 허용해 주세요"); return; }
         seeking = true;
+        tell("새 곡을 찾고 있어요");
+        final long t0 = System.currentTimeMillis();
         new Thread() { @Override public void run() {
             final int[] n = Library.again(MainActivity.this);
-            h.post(new Runnable() { @Override public void run() {
+            h.postDelayed(new Runnable() { @Override public void run() {
                 seeking = false;
-                tell(n == null ? "폰의 음악을 읽지 못했어요" : n[0] == 0 && n[1] == 0 ? "새 곡이 없어요. 모두 " + nn(n[2]) + "곡" : (n[0] > 0 ? "새 곡 " + nn(n[0]) + "곡을 넣었어요. " : "") + (n[1] > 0 ? "사라진 곡 " + nn(n[1]) + "곡을 뺐어요. " : "") + "모두 " + nn(n[2]) + "곡");
+                tell(n == null ? "폰의 음악을 읽지 못했어요" : n[0] == 0 && n[1] == 0 ? "추가할 곡이 없어요. 모두 " + nn(n[2]) + "곡" : (n[0] > 0 ? "새 곡 " + nn(n[0]) + "곡을 넣었어요. " : "") + (n[1] > 0 ? "사라진 곡 " + nn(n[1]) + "곡을 뺐어요. " : "") + "모두 " + nn(n[2]) + "곡");
                 if (n != null && n[0] > 0) { measure(); tag(); }
-            } });
+            } }, Math.max(0, 1500 - (System.currentTimeMillis() - t0)));      // 찾는다는 안내를 읽을 틈
         } }.start();
-    }
-
-    /** 앱에 들지 않은 파일을 까닭별로 */
-    private void leftOut() {
-        inside.removeAllViews(); keyBox = null; counts = null;
-        LinearLayout top = row();
-        top.addView(text("Left out", 22, MOON, bold), lp(0, -2, 1, 0));
-        TextView back = tab("Back", 13); back.setTextColor(MUTE); back.setPadding(dp(16), 0, 0, 0); back.setMinHeight(dp(32));
-        back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { fill(1); panel.scrollTo(0, 0); } });
-        top.addView(back); inside.addView(top, lp(-1, -2, 0, 0));
-        List<Left> all = Library.left;
-        String s = "폰의 소리 파일 가운데 뺀 것 " + nn(all.size());
-        TextView t = text(s, 15, INK, body); t.setLineSpacing(0, 1.45f); inside.addView(t, lp(-1, -2, 0, dp(14)));
-        List<Left> bell = new ArrayList<Left>(), timed = new ArrayList<Left>();
-        for (Left x : Library.added) (x.bell ? bell : timed).add(x);
-        files("이제 넣음: 알람·벨소리로만 있던 곡", bell);
-        files("이제 넣음: 길이를 다시 읽은 곡", timed);
-        for (String why : Left.ORDER) files(why, Left.of(all, why));
-        panel.scrollTo(0, 0);
-    }
-
-    private void files(String why, List<Left> a) {
-            if (a.isEmpty()) return;
-            inside.addView(text(why + " · " + nn(a.size()), 15, skin.glow, bold), lp(-1, -2, 0, dp(24)));
-            for (int i = 0; i < a.size() && i < 200; i++) {
-                Left x = a.get(i);
-                String[] p = x.path.split("/");
-                int n = (int) x.sec;
-                line(p[p.length - 1], p.length > 1 ? p[p.length - 2] : "", n <= 0 ? "" : n / 60 + ":" + (n % 60 < 10 ? "0" : "") + n % 60, false, true, new Runnable() { @Override public void run() { } });
-            }
-            if (a.size() > 200) inside.addView(text("외 " + nn(a.size() - 200), 13, MUTE, body), lp(-1, -2, 0, dp(8)));
     }
 
     private Plan plan() { if (mine() && Radio.me.plan != null) return Radio.me.plan; Station.Ready p = Station.peek(ch); return p == null ? null : p.plan; }
