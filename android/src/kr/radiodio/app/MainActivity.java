@@ -356,7 +356,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
         } }.start();
     }
 
-    /** 큰 다이얼, 가운데 재생, 양옆 이전·다음 */
+    /** 큰 다이얼과 가운데 재생. 이전·다음은 다이얼과 List, 알림에서 */
     private View wheel() {
         final FrameLayout f = new FrameLayout(this);
         dial = new Dial(this); dial.skin = skin; dial.setContentDescription("방송 순서 다이얼");
@@ -372,15 +372,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
             else if (!mine()) play(startAt);
         } });
         f.addView(play, new FrameLayout.LayoutParams(dp(84), dp(84), Gravity.CENTER));
-        f.addView(side(R.drawable.ic_prev, "이전 순서로", new View.OnClickListener() { @Override public void onClick(View v) { if (mine()) Radio.me.back(); } }), new FrameLayout.LayoutParams(dp(52), dp(52), Gravity.BOTTOM | Gravity.LEFT));
-        f.addView(side(R.drawable.ic_next, "다음 순서로", new View.OnClickListener() { @Override public void onClick(View v) { if (mine()) Radio.me.skip(1); } }), new FrameLayout.LayoutParams(dp(52), dp(52), Gravity.BOTTOM | Gravity.RIGHT));
         return f;
-    }
-
-    private ImageView side(int icon, String name, View.OnClickListener l) {
-        ImageView v = new ImageView(this);
-        v.setImageResource(icon); v.setColorFilter(skin.ink); v.setScaleType(ImageView.ScaleType.CENTER); v.setContentDescription(name); v.setOnClickListener(l);
-        return v;
     }
 
     /** Now는 끝이 없으므로 다이얼에는 지금 곡 앞 네 곡과 뒤 열 곡만 보인다 */
