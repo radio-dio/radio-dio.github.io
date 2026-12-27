@@ -31,7 +31,8 @@ public class T {
         String ix = read(E + "night/index.json"), dx = read(E + "drive/index.json");
         ok(Show.pick(ix, "night", "2026-12-26", null).equals("2026-12-26"), "오늘 회");
         ok(Show.pick(ix, "night", "2026-12-25", null).equals("2026-12-25"), "새벽 5시 전에는 어제 회");
-        ok(Show.pick(dx, "drive", "2026-12-26", null).equals("2026-12-27"), "Drive는 가장 새 회");
+        String newest = ""; java.util.regex.Matcher dm = java.util.regex.Pattern.compile("\"date\":\\s*\"([0-9-]+)\"").matcher(dx); while (dm.find()) if (dm.group(1).compareTo(newest) > 0) newest = dm.group(1);
+        ok(newest.compareTo("2026-12-27") >= 0 && Show.pick(dx, "drive", "2026-12-26", null).equals(newest), "Drive는 가장 새 회");
         ok(Show.pick(dx, "drive", "2026-12-26", "2026-12-26").equals("2026-12-26"), "알람은 그날 회");
         Show night = Show.parse("night", read(E + "night/2026-12-26.json"), read(O + "night/2026-12-26.json")), drive = Show.parse("drive", read(E + "drive/2026-12-27.json"), read(O + "drive/2026-12-27.json"));
         ok(night.hasHi() && night.voiced() == 6 && drive.voiced() == 6, "여섯 꼭지 목소리");
