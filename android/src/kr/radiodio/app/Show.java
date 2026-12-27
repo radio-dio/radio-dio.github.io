@@ -54,9 +54,9 @@ final class Show {
 
     private static final String[] NIGHT = {"Hello, Human", "Meet Cute", "Light-years", "Departures", "Most Wanted", "One Question", "To Be Continued"},
         DRIVE = {"Gods & Mortals", "Courtly Love", "Victorian", "Belle Époque", "On the Road", "Flower Power", "Modern Boys & Girls"};
-    static final int STACK = 15;
+    static final int STACK = 3;
 
-    /** 타이틀마다 그동안의 회(최신부터 열다섯까지). 가장 새 회의 타이틀이 맨 위, 그 아래는 도는 차례대로 */
+    /** 타이틀마다 그동안의 회(최신부터 셋까지. 목소리를 21일 남기므로). 가장 새 회의 타이틀이 맨 위, 그 아래는 도는 차례대로 */
     static java.util.LinkedHashMap<String, List<String[]>> stack(List<String[]> past, String ch) {
         List<String> names = new ArrayList<String>(java.util.Arrays.asList(ch.equals("drive") ? DRIVE : NIGHT));
         for (String[] e : past) if (!names.contains(e[1])) names.add(e[1]);

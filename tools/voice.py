@@ -26,7 +26,7 @@ STYLES = {
     'drive': 'A warm Korean storyteller reading a short story aloud to someone driving on a long road. '
              'Clear, relaxed and lively female voice at a natural pace, with gentle pauses between paragraphs. Vivid but never theatrical or announcer-like.',
 }
-KEEP = 105                   # 며칠 치를 남길지. 앱의 List가 타이틀 일곱에 15회씩 보인다(하루 21MB쯤, 다 차면 2.2GB쯤)
+KEEP = 21                    # 며칠 치를 남길지. 앱의 List가 타이틀 일곱에 3회씩 보인다(하루 21MB쯤, 다 차면 450MB쯤)
 FRESH = 2                    # 며칠 안의 회만 만든다(지난 회에 한도를 쓰지 않게)
 BITRATE = '48k'
 KST = datetime.timezone(datetime.timedelta(hours=9))

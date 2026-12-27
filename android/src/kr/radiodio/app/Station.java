@@ -99,7 +99,7 @@ final class Station {
             q.show = Show.parse(ch, ep, Net.text(Show.voiceUrl(ch, date)));
             q.at = now;
         } else { q.show = r.show; q.at = r.at; }
-        q.past = Show.past(index, ch, today, day(now - 104 * 86400000L));
+        q.past = Show.past(index, ch, today, day(now - 20 * 86400000L));
         return q;
     }
 
