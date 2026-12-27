@@ -100,6 +100,9 @@ public class T {
         List<Left> bl = new ArrayList<Left>(); for (String[] f : bf) { double sc = Double.parseDouble(f[3]); Left x = new Left(f[0], sc, Long.parseLong(f[4]), Left.reason(f[0], sc, f[0].contains("/Music/"), false)); x.song = new Song(); x.song.title = f[1]; x.song.artist = f[2]; bl.add(x); }
         Left.bells(bl);
         ok(bl.get(0).why == Left.TWIN && bl.get(1).why == null && bl.get(2).why == null && bl.get(2).bell && bl.get(3).why == Left.TWIN && bl.get(4).why == Left.TWIN && bl.get(5).why == Left.SHORT, "원래 곡이 있으면 빼고 없으면 넣음 " + bl.get(0).why + bl.get(3).why + bl.get(4).why);
+        // 말끝의 빈 소리
+        Quiet qu = new Quiet(24000); for (int i = 0; i < 24000; i++) qu.add(0.2 * Math.sin(i * 0.1)); for (int i = 0; i < 24000 * 13 / 10; i++) qu.add(0.001); ok(Math.abs(qu.ms() - 1300) <= 10, "빈 소리 " + qu.ms());
+        ok(new Quiet(24000).ms() == 0, "소리 없음");
         // 듣던 자리
         Plan sp0 = Plan.of(night, all, 1, 60, none, now); int cut = 0; for (int i = 0; i < sp0.items.size(); i++) if (sp0.items.get(i).kind == Plan.SONG) { cut = i; break; }
         String wr = Spot.write(night, sp0, cut, 61000, 5000L);

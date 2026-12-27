@@ -196,6 +196,12 @@ final class Plan {
         return 1;
     }
 
+    /** 이야기가 끝나고 곡이 나오기까지: {쉬는 밀리초, 소리가 차오르는 밀리초}. 다른 자리는 null(겹쳐 넘김) */
+    static int[] rest(String ch, Item a, Item b) {
+        if (a.kind != TALK || b.kind != SONG) return null;
+        return ch.equals("night") ? new int[]{1500, 2000} : ch.equals("drive") ? new int[]{800, 1000} : null;
+    }
+
     /** 곡 크기 맞추기: 줄이기만 한다 */
     static float gain(Item x) {
         if (x.kind != SONG) return 1;
