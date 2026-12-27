@@ -1,3 +1,3 @@
 package kr.radiodio.app;
 
-final class BuildInfo { static final String NAME = "1.5"; }
+final class BuildInfo { static final String NAME = "1.6"; }

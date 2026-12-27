@@ -104,6 +104,16 @@ public class T {
         // 말끝의 빈 소리
         Quiet qu = new Quiet(24000); for (int i = 0; i < 24000; i++) qu.add(0.2 * Math.sin(i * 0.1)); for (int i = 0; i < 24000 * 13 / 10; i++) qu.add(0.001); ok(Math.abs(qu.ms() - 1300) <= 10, "빈 소리 " + qu.ms());
         ok(new Quiet(24000).ms() == 0, "소리 없음");
+        // 타이틀 아래 쌓기
+        for (String c : new String[]{"night", "drive"}) {
+            List<String[]> pq = Show.past(c.equals("night") ? ix : dx, c, "2099-01-01", "2000-01-01"); java.util.LinkedHashMap<String, List<String[]>> st = Show.stack(pq, c); int sum = 0; for (List<String[]> g : st.values()) sum += g.size();
+            ok(st.size() == 7 && st.keySet().iterator().next().equals(pq.get(0)[1]) && (sum == pq.size() || sum == 105), c + " 타이틀 " + st.keySet());
+            System.out.println(c + ": " + st.keySet());
+        }
+        List<String[]> many = new ArrayList<String[]>(); String[] seven = {"One Question", "Most Wanted", "Departures", "Light-years", "Meet Cute", "Hello, Human", "To Be Continued"}; for (int i = 0; i < 140; i++) many.add(new String[]{"d" + (999 - i), seven[i % 7], "t" + i});
+        java.util.LinkedHashMap<String, List<String[]>> sk = Show.stack(many, "night");
+        ok(new ArrayList<String>(sk.keySet()).equals(Arrays.asList("One Question", "To Be Continued", "Hello, Human", "Meet Cute", "Light-years", "Departures", "Most Wanted")) && sk.get("Most Wanted").size() == 15 && sk.get("Most Wanted").get(0)[2].equals("t1"), "도는 차례, 열다섯까지");
+        ok(Show.stack(new ArrayList<String[]>(), "drive").size() == 7, "아직 없음");
         // 듣던 자리
         Plan sp0 = Plan.of(night, all, 1, 60, none, now); int cut = 0; for (int i = 0; i < sp0.items.size(); i++) if (sp0.items.get(i).kind == Plan.SONG) { cut = i; break; }
         String wr = Spot.write(night, sp0, cut, 61000, 5000L);

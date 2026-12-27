@@ -549,7 +549,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
             if (x.kind == Plan.SIG) continue;
             boolean song = x.kind == Plan.SONG;
             int s = (int) Math.round(x.sec());
-            line(x.label(), song ? x.song.artist : "", s / 60 + ":" + (s % 60 < 10 ? "0" : "") + s % 60, i == at, song, new Runnable() { @Override public void run() { open(-1); jump(k); } });
+            line(inside, x.label(), song ? x.song.artist : "", s / 60 + ":" + (s % 60 < 10 ? "0" : "") + s % 60, i == at, song, new Runnable() { @Override public void run() { open(-1); jump(k); } });
         }
     }
 
@@ -557,28 +557,54 @@ public final class MainActivity extends Activity implements Radio.Ui {
     private boolean past() {
         Station.Ready r = Station.peek(ch);
         if (r == null || r.past.isEmpty()) return false;
-        title(ch.equals("space") ? "Essays" : "Past shows", 8);
-        Map<String, Long> heard = ch.equals("space") ? Station.heard(this) : null;
-        for (final String[] e : r.past) {
+        if (!ch.equals("space")) { shows(r); return true; }
+        title("Essays", 8);
+        Map<String, Long> heard = Station.heard(this);
+        for (String[] e : r.past) {
             String day = e[0].substring(5).replace('-', '.');
-            line(e[1], e[2], heard != null && heard.containsKey(e[0]) ? day + " ✓" : day, e[0].equals(r.show.date), false, new Runnable() { @Override public void run() {
-                Station.want.put(ch, e[0]);
-                if (Radio.me != null) Radio.me.end("다른 회를 고름");
-                Station.forget(MainActivity.this, ch); startAt = -1; open(-1); load();
-            } });
+            line(inside, e[1], e[2], heard.containsKey(e[0]) ? day + " ✓" : day, e[0].equals(r.show.date), false, turn(e[0]));
         }
         return true;
     }
 
-    private void line(String name, String under, String right, boolean on, boolean light, final Runnable go) {
+    /** 그 날짜의 회로 바꾼다 */
+    private Runnable turn(final String date) {
+        return new Runnable() { @Override public void run() {
+            Station.want.put(ch, date);
+            if (Radio.me != null) Radio.me.end("다른 회를 고름");
+            Station.forget(MainActivity.this, ch); startAt = -1; open(-1); load();
+        } };
+    }
+
+    /** 타이틀 일곱. 누르면 그 아래 쌓인 회가 펼쳐지고, 다시 누르면 접힌다 */
+    private void shows(Station.Ready r) {
+        title("Shows", 8);
+        for (final Map.Entry<String, List<String[]>> g : Show.stack(r.past, ch).entrySet()) {
+            final int n = g.getValue().size();
+            final LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setPadding(dp(14), 0, 0, dp(10)); box.setVisibility(View.GONE);
+            final TextView[] mark = new TextView[1];
+            mark[0] = line(inside, g.getKey(), "", n == 0 ? "–" : n + "  ▾", n > 0 && g.getKey().equals(r.show.corner), false, new Runnable() { @Override public void run() {
+                if (n == 0) return;
+                boolean open = box.getVisibility() != View.VISIBLE;
+                box.setVisibility(open ? View.VISIBLE : View.GONE); mark[0].setText(n + (open ? "  ▴" : "  ▾"));
+                Buzz.tick(MainActivity.this);
+            } });
+            if (n == 0) ((View) mark[0].getParent()).setAlpha(0.45f);
+            for (String[] e : g.getValue()) line(box, e[2], "", e[0].substring(5).replace('-', '.'), e[0].equals(r.show.date), true, turn(e[0]));
+            inside.addView(box, lp(-1, -2, 0, 0));
+        }
+    }
+
+    private TextView line(LinearLayout into, String name, String under, String right, boolean on, boolean light, final Runnable go) {
         LinearLayout r = row(); r.setMinimumHeight(dp(52));
         LinearLayout t = new LinearLayout(this); t.setOrientation(LinearLayout.VERTICAL); t.setPadding(0, dp(9), dp(12), dp(9));
         t.addView(text(name, light ? 16 : 17, on ? skin.glow : light ? INK : MOON, light ? body : bold));
         if (!under.isEmpty()) t.addView(text(under, 13, MUTE, body), lp(-2, -2, 0, dp(4)));
         r.addView(t, lp(0, -2, 1, 0));
-        r.addView(text(right, 13, MUTE, body));
+        TextView end = text(right, 13, MUTE, body); r.addView(end);
         r.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { go.run(); } });
-        inside.addView(r, lp(-1, -2, 0, 0));
+        into.addView(r, lp(-1, -2, 0, 0));
+        return end;
     }
 
     private void script() {
