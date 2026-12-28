@@ -464,7 +464,7 @@ public final class Radio extends Service {
 
     private android.app.Notification note() {
         Plan.Item x = plan == null || at < 0 ? null : plan.items.get(at);
-        String name = Character.toUpperCase(ch.charAt(0)) + ch.substring(1);
+        String name = ch.equals("space") ? "Lit" : Character.toUpperCase(ch.charAt(0)) + ch.substring(1);
         return Notes.air(this, ch, x == null ? "RADIODIO " + name : x.label(), x == null ? "방송을 준비하고 있어요" : x.kind == Plan.SONG ? x.song.artist : name + " · " + show.corner, playing, session);
     }
 

@@ -55,8 +55,16 @@ final class Library {
 
     /** 화면에서 자주 부르므로 기다리지 않는다 */
     static int[] count() { List<Song> a = songs; int n = 0; for (Song s : a) if (s.bpm != 0) n++; return new int[]{n, a.size()}; }
+    /** 기록에 남길 시대와 언어의 분포 */
+    private static String eras() {
+        int n = 0, year = 0, lang = 0, ko = 0, season = 0, hour = 0;
+        for (Song s : songs) if (s.facts != null) { n++; if (s.facts.decade > 0) year++; if (!s.facts.lang.isEmpty()) lang++; if (s.facts.lang.equals("ko")) ko++; if (s.facts.season >= 0) season++; if (s.facts.hour >= 0) hour++; }
+        return "시대·언어 물어본 곡 " + n + "(시대 앎 " + year + ", 언어 앎 " + lang + ", 한국어 " + ko + ", 계절 " + season + ", 시간대 " + hour + ")";
+    }
+
     /** 물어보았으나 제미나이도 모르는 곡 */
     private static int blank() { int n = 0; for (Song s : songs) if (s.mood != null && s.mood.isEmpty()) n++; return n; }
+    static int facts() { int n = 0; for (Song s : songs) if (s.facts != null) n++; return n; }
     static int moods() { int n = 0; for (Song s : songs) if (s.mood != null) n++; return n; }
 
     private static void scan(Context c) {
@@ -65,6 +73,8 @@ final class Library {
         for (String l : lines(new File(c.getFilesDir(), "tracks.tsv"))) { String[] a = l.split("\t"); if (a.length == 5) known.put(a[0], a); }
         Map<String, String[]> moods = new HashMap<String, String[]>();
         for (String l : lines(new File(c.getFilesDir(), "moods.tsv"))) { String[] a = l.split("\t", -1); if (a.length == 3) moods.put(a[0], a); }
+        Map<String, Facts> facts = new HashMap<String, Facts>();
+        for (String l : lines(new File(c.getFilesDir(), "facts.tsv"))) { String[] a = l.split("\t", -1); Facts f = Facts.read(a); if (f != null) facts.put(a[0], f); }
         List<Song> out = new ArrayList<Song>();
         List<Left> rows = new ArrayList<Left>();
         Map<String, Double> lens = new HashMap<String, Double>();
@@ -89,6 +99,7 @@ final class Library {
                     s.bpm = Integer.parseInt(k[2]); s.rms = Double.parseDouble(k[3]); s.density = Double.parseDouble(k[4]);
                 } catch (NumberFormatException ignored) { s.bpm = 0; }
                 String[] m = moods.get(s.path.replace('\t', ' '));
+                s.facts = facts.get(s.path.replace('\t', ' '));
                 if (m != null) { s.mood = Mood.list(m[1]); s.inst = m[2].isEmpty() ? '?' : m[2].charAt(0); }
             }
             Left.bells(rows);
@@ -97,7 +108,7 @@ final class Library {
         finally { if (q != null) q.close(); }
         songs = out; scanned = System.currentTimeMillis();
         int[] n = count();
-        Rec.add("곡 " + n[1] + "개(잰 곡 " + n[0] + ") 목록 " + (scanned - t0) + "ms · 분위기 " + moods() + ", 그 가운데 모르는 곡 " + blank());
+        Rec.add("곡 " + n[1] + "개(잰 곡 " + n[0] + ") 목록 " + (scanned - t0) + "ms · 분위기 " + moods() + ", 그 가운데 모르는 곡 " + blank() + " · " + eras());
         all = rows; compare(c);
     }
 
@@ -222,14 +233,21 @@ final class Library {
         int model = 0, fails = 0, done = 0;
         try {
             List<Song> left = new ArrayList<Song>();
+            boolean more = false;                          // 분위기를 다 물은 뒤 시대·언어·계절·시간대
             for (Song s : songs(c)) if (s.mood == null) left.add(s);
-            while (!left.isEmpty()) {
+            while (true) {
+                if (left.isEmpty()) { if (more) break; more = true; for (Song s : songs(c)) if (s.facts == null) left.add(s); continue; }
                 List<Song> some = new ArrayList<Song>(left.subList(0, Math.min(100, left.size())));
                 try {
+                    if (more) {
+                        Map<Integer, Facts> f = Facts.answer(Net.gemini(Mood.MODELS[model], key, Facts.ask(some)), some.size());
+                        for (int i = 0; i < some.size(); i++) { Song s = some.get(i); Facts x = f.get(i + 1); if (x != null) { s.facts = x; append(c, "facts.tsv", s.path.replace('\t', ' ') + "\t" + x.line()); done++; } }
+                    } else {
                     Map<Integer, String[]> a = Mood.answer(Net.gemini(Mood.MODELS[model], key, Mood.ask(some)), some.size());
                     for (int i = 0; i < some.size(); i++) {
                         String[] r = a.get(i + 1);
                         if (r != null) { some.get(i).mood = Mood.list(r[0]); some.get(i).inst = r[1].equals("1") ? 'y' : r[1].charAt(0); keepMood(c, some.get(i)); done++; }
+                    }
                     }
                     left.subList(0, some.size()).clear(); fails = 0;
                 } catch (Net.Status e) {
@@ -242,7 +260,7 @@ final class Library {
             }
         } catch (InterruptedException ignored) { }
         finally { tagging = false; }
-        if (done > 0 || !tagTrouble.isEmpty()) Rec.add("분위기 " + done + "곡 새로 앎 · 모두 " + moods() + " " + tagTrouble);
+        if (done > 0 || !tagTrouble.isEmpty()) Rec.add("제미나이에 " + done + "번 새로 앎 · 분위기 " + moods() + ", " + eras() + " " + tagTrouble);
     }
 
     static boolean tagging() { return tagging; }

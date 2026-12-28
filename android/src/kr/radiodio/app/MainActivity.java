@@ -35,7 +35,7 @@ import java.util.Map;
 public final class MainActivity extends Activity implements Radio.Ui {
     private static final int INK = 0xffefe8e1, MUTE = 0xffa7adc3, MOON = Skin.CREAM;
     private static final String NOTE = "android.permission.POST_NOTIFICATIONS";
-    private static final String[] KEYS = {"night", "drive", "space", "now"}, SHOWS = {"Night", "Drive", "Space", "Now"};
+    private static final String[] KEYS = {"night", "drive", "space", "now"}, SHOWS = {"Night", "Drive", "Lit", "Now"};
     private static final String[] MENU = {"Time", "Music", "List", "Script"};
     private final Handler h = new Handler();
     private Typeface body, bold, flag;
@@ -185,7 +185,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
     private String countText() {
         int[] n = Library.count();
         String t = Library.tagTrouble;
-        return "곡 " + nn(n[1]) + "\n빠르기 " + nn(n[0]) + "\n분위기 " + nn(Library.moods()) + (Library.tagging() ? " · 살피는 중" : "") + (t.isEmpty() ? "" : "\n" + t);
+        return "곡 " + nn(n[1]) + "\n빠르기 " + nn(n[0]) + "\n분위기 " + nn(Library.moods()) + "\n시대와 언어 " + nn(Library.facts()) + (Library.tagging() ? " · 살피는 중" : "") + (t.isEmpty() ? "" : "\n" + t);
     }
 
     /* ---------- 단추 ---------- */
@@ -498,6 +498,10 @@ public final class MainActivity extends Activity implements Radio.Ui {
         boolean pace = !ch.equals("now") || Station.scene(this).equals("weather");
         if (pace) title("Tempo", 18);
         if (pace) choose(new String[]{"Fast", "Mid", "Slow"}, 2 - Station.tempo(this, ch), new Choice() { @Override public void pick(int i) { Station.prefs(MainActivity.this).edit().putInt("tempo_" + ch, 2 - i).apply(); if (ch.equals("now")) rescene(); else replan(); } });
+        if (ch.equals("now") && !Station.scene(this).equals("desk")) {          // Desk는 연주곡이라 노랫말이 없다
+            title("Lyrics", pace ? 22 : 18);
+            choose(new String[]{"All", "No Korean"}, Station.foreign(this) ? 1 : 0, new Choice() { @Override public void pick(int i) { Station.prefs(MainActivity.this).edit().putBoolean("foreign", i == 1).apply(); rescene(); } });
+        }
         counts = text(countText(), 16, INK, body); counts.setLineSpacing(0, 1.5f); inside.addView(counts, lp(-1, -2, 0, dp(22)));
         TextView bring = fat("음악 찾기");
         bring.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Buzz.tick(MainActivity.this); seek(); } });
@@ -555,17 +559,11 @@ public final class MainActivity extends Activity implements Radio.Ui {
         }
     }
 
-    /** 지난 회(Space는 글 목록). 있으면 true */
+    /** 지난 회(Lit는 글 목록). 있으면 true */
     private boolean past() {
         Station.Ready r = Station.peek(ch);
         if (r == null || r.past.isEmpty()) return false;
-        if (!ch.equals("space")) { shows(r); return true; }
-        title("Essays", 8);
-        Map<String, Long> heard = Station.heard(this);
-        for (String[] e : r.past) {
-            String day = e[0].substring(5).replace('-', '.');
-            line(inside, e[1], e[2], heard.containsKey(e[0]) ? day + " ✓" : day, e[0].equals(r.show.date), false, turn(e[0]));
-        }
+        shows(r);
         return true;
     }
 
@@ -580,19 +578,23 @@ public final class MainActivity extends Activity implements Radio.Ui {
 
     /** 타이틀 일곱. 누르면 그 아래 쌓인 회가 펼쳐지고, 다시 누르면 접힌다 */
     private void shows(Station.Ready r) {
-        title("Shows", 8);
-        for (final Map.Entry<String, List<String[]>> g : Show.stack(r.past, ch).entrySet()) {
+        boolean lit = ch.equals("space");
+        title(lit ? "Essays" : "Shows", 8);
+        Map<String, Long> heard = lit ? Station.heard(this) : null;
+        for (final Map.Entry<String, List<String[]>> g : (lit ? Space.stack(r.past) : Show.stack(r.past, ch)).entrySet()) {
             final int n = g.getValue().size();
+            boolean here = !lit && g.getKey().equals(r.show.corner);
+            if (lit) for (String[] e : g.getValue()) if (e[0].equals(r.show.date)) here = true;
             final LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setPadding(dp(14), 0, 0, dp(10)); box.setVisibility(View.GONE);
             final TextView[] mark = new TextView[1];
-            mark[0] = line(inside, g.getKey(), "", n == 0 ? "–" : n + "  ▾", n > 0 && g.getKey().equals(r.show.corner), false, new Runnable() { @Override public void run() {
+            mark[0] = line(inside, g.getKey(), "", n == 0 ? "–" : n + "  ▾", n > 0 && here, false, new Runnable() { @Override public void run() {
                 if (n == 0) return;
                 boolean open = box.getVisibility() != View.VISIBLE;
                 box.setVisibility(open ? View.VISIBLE : View.GONE); mark[0].setText(n + (open ? "  ▴" : "  ▾"));
                 Buzz.tick(MainActivity.this);
             } });
             if (n == 0) ((View) mark[0].getParent()).setAlpha(0.45f);
-            for (String[] e : g.getValue()) line(box, e[2], "", e[0].substring(5).replace('-', '.'), e[0].equals(r.show.date), true, turn(e[0]));
+            for (String[] e : g.getValue()) line(box, e[2], "", (lit ? e[3] : e[0]).substring(5).replace('-', '.') + (lit && heard.containsKey(e[0]) ? " ✓" : ""), e[0].equals(r.show.date), true, turn(e[0]));
             inside.addView(box, lp(-1, -2, 0, 0));
         }
     }
@@ -652,7 +654,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
             shown = key; touched = 0;
             head.setVisibility(song ? View.VISIBLE : View.GONE); artist.setVisibility(song ? View.VISIBLE : View.GONE); mood.setVisibility(song ? View.VISIBLE : View.GONE);
             progress.setVisibility(song ? View.VISIBLE : View.GONE); text.setVisibility(song ? View.GONE : View.VISIBLE);
-            head.setText(song ? x.song.title : ""); artist.setText(song ? x.song.artist : ""); mood.setText(song ? Mood.names(x.song.mood) : "");
+            head.setText(song ? x.song.title : ""); artist.setText(song ? x.song.artist : ""); mood.setText(song ? Mood.names(x.song.mood) + (x.song.facts != null && x.song.facts.decade > 0 ? (x.song.mood == null || x.song.mood.isEmpty() ? "" : " · ") + x.song.facts.decade + "s" : "") : "");
             text.text(talk ? x.talk.text() : "");
             scroll.scrollTo(0, 0);
         }

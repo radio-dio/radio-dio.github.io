@@ -35,6 +35,7 @@ final class Station {
 
     static synchronized Ready peek(String ch) { return ready.get(ch); }
 
+    static boolean foreign(Context c) { return prefs(c).getBoolean("foreign", false); }
     static String scene(Context c) { return prefs(c).getString("scene", "walk"); }
 
     static Map<String, Long> heard(Context c) {
@@ -106,27 +107,29 @@ final class Station {
     private static Ready space(Context c, Spot spot) throws Exception {
         String json = Net.text(Space.SITE + "essays.json");
         if (json == null) throw new Exception("낭독 목록 없음");
-        List<Space.Entry> all = Space.index(json);
+        String who = null;
+        try { who = Net.text(Space.SITE + "authors.json"); } catch (Exception e) { Rec.add("작가론 목록 없음: " + e.getMessage()); }
+        List<Space.Entry> all = Space.index(json, who);
         Ready q = new Ready();
         q.at = System.currentTimeMillis();
         q.show = new Show(); q.show.ch = "space";
         List<Space.Entry> line = Space.order(all, heard(c), want.get("space"));
         if (spot != null) {                                            // 듣던 글을 그 차례 그대로
             List<Space.Entry> o = new ArrayList<Space.Entry>();
-            for (String k : spot.talks) for (Space.Entry e : all) if (e.date.equals(k)) o.add(e);
+            for (String k : spot.talks) for (Space.Entry e : all) if (e.id.equals(k)) o.add(e);
             if (!o.isEmpty()) line = o;
         }
         for (Space.Entry e : line) {
             Show.Talk t;
-            synchronized (essays) { t = essays.get(e.date); }
-            if (t == null) { String x = Net.text(Space.SITE + "essays/" + e.date + ".json"); t = x == null ? null : Space.talk(e, x); if (t != null) synchronized (essays) { essays.put(e.date, t); } }
+            synchronized (essays) { t = essays.get(e.id); }
+            if (t == null) { String x = Net.text(Space.SITE + e.path()); t = x == null ? null : Space.talk(e, x); if (t != null) synchronized (essays) { essays.put(e.id, t); } }
             if (t == null) continue;
-            if (q.show.talks.isEmpty()) { q.show.date = e.date; q.show.corner = e.stop; q.show.title = e.title; }
+            if (q.show.talks.isEmpty()) { q.show.date = e.id; q.show.corner = e.stop; q.show.title = e.title; }
             q.show.talks.add(t);
             if (q.show.talks.size() == 3) break;
         }
         if (q.show.talks.isEmpty()) throw new Exception("낭독 없음");
-        for (Space.Entry e : all) q.past.add(new String[]{e.date, e.stop, ""});
+        for (Space.Entry e : all) q.past.add(new String[]{e.id, e.who ? "Authors" : "Spaces", e.stop, e.date});
         return q;
     }
 
@@ -152,6 +155,7 @@ final class Station {
     }
 
     static void more(Context c, Plan p, int n) {
+        p.foreign = foreign(c);
         Now.add(p, Library.songs(c), Library.played(c, "now"), tempo(c, "now"), p.scene.equals("weather") ? Weather.sky : null, java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY), System.currentTimeMillis(), new java.util.Random(), n);
     }
 

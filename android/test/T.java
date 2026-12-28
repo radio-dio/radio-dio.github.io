@@ -136,6 +136,25 @@ public class T {
         for (int L = 60; L <= 75; L += 15) for (int t = 0; t < 3; t++) { Plan p = Plan.of(sp, all, t, L, none, now); String l = line(p).replaceAll("2026-12-\\d\\d", "E"); ok(l.matches(L == 60 ? "E s( s)? E s.*" : "E s( s)? E s( s)? E s.*") && Math.abs(p.sec() / 60 - L) < 6, L + " " + l + " " + p.sec() / 60); }
         ok(line(Plan.of(sp, new ArrayList<Song>(), 1, 60, none, now)).equals("2026-12-26 2026-12-22"), "곡 없는 낭독");
         ok(Show.past(read(E + "night/index.json"), "night", "2026-12-26", "2026-12-06").size() == 4, "지난 회 " + Show.past(read(E + "night/index.json"), "night", "2026-12-26", "2026-12-06").size());
+        // Lit: 공간 글과 작가론이 한 차례에
+        List<Space.Entry> lit = Space.index(read(LM + "essays.json"), read(LM + "authors.json")); int whos = 0; for (Space.Entry e : lit) if (e.who) whos++;
+        ok(whos >= 2 && lit.size() == ix2.size() + whos, "두 목록을 합침");
+        List<Space.Entry> lt0 = Space.order(lit, new HashMap<String, Long>(), "author-2026-12-20"); ok(lt0.get(0).who && lt0.get(0).id.equals("author-2026-12-20") && lt0.get(0).stop.equals("도로시 파커") && lt0.get(0).path().equals("authors/2026-12-20.json"), "고른 작가부터");
+        Map<String, Long> h1 = new HashMap<String, Long>(); for (Space.Entry e : lit) if (e.who) h1.put(e.id, 9L); ok(!Space.order(lit, h1, null).get(0).who, "들은 작가론은 뒤로");
+        ok(Space.talk(lt0.get(0), "{\"readAloud\":\"가. 나.\"}") == null, "음성이 없으면 건너뜀");
+        Show.Talk wt = Space.talk(lt0.get(0), read(LM + "authors/2026-12-20.json").replaceFirst("\\{", "{\"audio\":{\"url\":\"audio/author-2026-12-20.mp3\",\"seconds\":900,\"hash\":\"x\"},").replaceFirst("(?s)\"audio\": \\{.*?\\}", "\"was\":0")); ok(wt.key.equals("author-2026-12-20") && wt.paras.size() > 15 && wt.url.contains("audio/author-"), "작가론 낭독");
+        // 시대·언어·계절·시간대
+        Map<Integer, Facts> fa = Facts.answer("{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"[{\\\"n\\\":1,\\\"y\\\":1974,\\\"l\\\":\\\"en\\\",\\\"s\\\":\\\"none\\\",\\\"h\\\":\\\"night\\\"},{\\\"n\\\":2,\\\"y\\\":0,\\\"l\\\":\\\"unknown\\\",\\\"s\\\":\\\"winter\\\",\\\"h\\\":\\\"none\\\"}]\"}]}}]}", 2);
+        ok(fa.get(1).decade == 1970 && fa.get(1).lang.equals("en") && fa.get(1).season == -1 && fa.get(1).hour == 3 && fa.get(2).decade == 0 && fa.get(2).lang.isEmpty() && fa.get(2).season == 3, "답 읽기");
+        ok(Facts.read(("p\t" + fa.get(1).line()).split("\t", -1)).line().equals(fa.get(1).line()) && Facts.read(("p\t" + fa.get(2).line()).split("\t", -1)).season == 3, "남기고 읽기");
+        ok(Facts.ask(tagged.subList(0, 3)).contains("winter") && !Facts.ask(tagged.subList(0, 3)).contains("\"q0\""), "시대 물음");
+        long dec = java.time.ZonedDateTime.parse("2026-12-28T10:00+09:00").toInstant().toEpochMilli(), jul = java.time.ZonedDateTime.parse("2026-07-10T22:00+09:00").toInstant().toEpochMilli();
+        ok(new Facts.Want("drive", "Flower Power", dec).season == 3 && new Facts.Want("drive", "", dec).hour == 0 && new Facts.Want("night", "", dec).hour == 3 && new Facts.Want("now", "", jul).season == 1 && new Facts.Want("now", "", jul).hour == 3 && new Facts.Want("night", "Flower Power", dec).lo == 0, "철과 때");
+        List<Song> fs = new ArrayList<Song>(); for (int i = 0; i < 400; i++) { Song s = new Song(); s.path = "f" + i; s.title = "t" + i; s.artist = "g" + i; s.bpm = 85 + i % 20; s.sec = 200; s.mood = Arrays.asList(Mood.KEYS.get(i % 11)); s.facts = Facts.of(1950 + i % 7 * 10, i % 3 == 0 ? "ko" : "en", i % 10 == 0 ? "winter" : i % 10 == 1 ? "summer" : "none", "none"); fs.add(s); }
+        Show fp = Show.parse("drive", read(E + "drive/2026-12-28.json"), null); int era = 0, all2 = 0, sum = 0; for (Plan.Item x : Plan.of(fp, fs, 1, 75, none, dec).items) if (x.kind == Plan.SONG) { all2++; int y = x.song.facts.decade; if (y == 1960 || y == 1970) era++; if (x.song.facts.season == 1) sum++; }
+        ok(fp.corner.equals("Flower Power") && era == all2 && sum == 0, "60·70년대 곡 " + era + "/" + all2 + ", 여름 노래 " + sum);
+        for (String k : new String[]{"sleep", "walk"}) { Plan p = new Plan(); p.scene = k; p.foreign = true; for (int i = 0; i < 6; i++) Now.add(p, fs, none, Plan.MID, null, 10, dec, new Random(2), 10); int s2 = 0; for (Plan.Item x : p.items) { ok(!Facts.korean(x.song), "한국어 뺌"); if (x.song.facts.season == 1) s2++; } ok(p.items.size() == 60 && (k.equals("sleep") || s2 <= 6), "여름 노래 " + s2); }
+        { Song a1 = new Song(); a1.title = "비처럼 음악처럼"; ok(Facts.korean(a1), "모르면 한글로"); a1.facts = Facts.of(0, "en", "none", "none"); ok(!Facts.korean(a1), "아는 언어가 먼저"); }
         // Now
         for (int i = 0; i < all.size(); i++) { Song s = all.get(i); s.mood = Arrays.asList(Mood.KEYS.get(i % 11)); s.inst = i % 9 == 0 ? '1' : i % 9 == 1 ? 'y' : '0'; }
         for (String k : Now.KEYS) {

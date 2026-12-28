@@ -8,5 +8,7 @@ final class Song {
     /** 분위기. null = 아직 안 물음, 빈 목록 = 모르는 곡 */
     java.util.List<String> mood;
     char inst = '?';
+    /** 시대, 언어, 계절, 시간대. null = 아직 안 물음 */
+    Facts facts;
     double sec, rms = -21, density;
 }

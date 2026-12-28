@@ -59,6 +59,11 @@ final class Now {
         p.sky = sky; p.note = "";
         List<Song> pool = new ArrayList<Song>(), maybe = new ArrayList<Song>(), list = new ArrayList<Song>();
         for (Song t : all) if (t.bpm > 0) { if (!q.inst || t.inst == '1') pool.add(t); else if (t.inst == 'y') maybe.add(t); }
+        if (p.foreign && !q.inst) {
+            List<Song> f = new ArrayList<Song>();
+            for (Song t : pool) if (!Facts.korean(t)) f.add(t);
+            if (f.size() >= 8) pool = f; else p.note = "한국어가 아닌 곡이 모자라 모든 곡에서 골랐어요";
+        }
         if (q.inst && pool.isEmpty()) pool = maybe;
         if (q.inst && pool.isEmpty()) { p.note = "연주곡으로 확인된 곡이 아직 없어요"; return; }
         for (Song t : pool) if (t.bpm >= q.lo && t.bpm <= q.hi) list.add(t);
@@ -91,7 +96,7 @@ final class Now {
                     Song before = out.isEmpty() ? last : out.get(out.size() - 1);
                     for (Song t : list) if (list.size() < 3 || before == null || !t.path.equals(before.path)) free.add(t);
                 }
-                rows = line(free, q, p.scene, played, now, r);
+                rows = line(free, q, p.scene, played, now, r, new Facts.Want("now", "", now));
             }
             int k = 0;
             for (int i = 0; near > 0 && i < rows.size(); i++) if (!recent.subList(Math.max(0, recent.size() - near), recent.size()).contains(Names.who(rows.get(i)))) { k = i; break; }
@@ -108,13 +113,13 @@ final class Now {
     }
 
     /** 가수마다 가장 어울리는 한 곡씩 앞에 세운다 */
-    private static List<Song> line(List<Song> free, Spec q, String scene, Map<String, Long> played, long now, Random r) {
+    private static List<Song> line(List<Song> free, Spec q, String scene, Map<String, Long> played, long now, Random r, Facts.Want fit) {
         Map<String, List<Row>> by = new HashMap<String, List<Row>>();
         for (Song t : free) {
             Row o = new Row(); o.t = t;
             Long at = played.get(t.path);
             o.v = 2 * Mood.fit(t.mood, q.moods) - Math.abs(t.bpm - q.c) / 40.0 - (t.density > 6.5 && (scene.equals("desk") || scene.equals("sleep")) ? 0.8 : 0)
-                - (at != null && now - at < REST ? 2.5 : 0) - (!scene.equals("workout") && !q.must && t.mood != null && t.mood.contains("intense") ? 1.5 : 0) + 1.2 * r.nextDouble();
+                - (at != null && now - at < REST ? 2.5 : 0) - (!scene.equals("workout") && !q.must && t.mood != null && t.mood.contains("intense") ? 1.5 : 0) + 1.2 * r.nextDouble() + fit.score(t);
             String w = Names.who(t);
             if (!by.containsKey(w)) by.put(w, new ArrayList<Row>());
             by.get(w).add(o);

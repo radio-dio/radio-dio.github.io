@@ -29,6 +29,8 @@ final class Plan {
     final List<Item> items = new java.util.concurrent.CopyOnWriteArrayList<Item>();
     /** Now에서만: 하는 일, 날씨, 이미 고른 곡, 모자랄 때의 안내 */
     String scene, sky, note = "";
+    /** Now에서 한국어 노랫말을 뺀다 */
+    boolean foreign;
     final Set<String> used = new HashSet<String>();
     int songs;
     boolean shortOfSongs;
@@ -47,7 +49,7 @@ final class Plan {
     private static final class Row { Song s; double f, base; long ago; boolean rested; int turn; }
 
     /** 두 주 안에 튼 곡은 쉬고, 가수마다 한 곡씩 내세워 가수끼리 견준다 */
-    static List<Song> rank(List<Song> all, int feel, final Map<String, Long> played, String seed, boolean night, List<String> want, Set<String> avoid, long now) {
+    static List<Song> rank(List<Song> all, int feel, final Map<String, Long> played, String seed, boolean night, List<String> want, Set<String> avoid, long now, Facts.Want fit) {
         int center = feel == SLOW ? 68 : feel == MID ? 95 : 122;
         Map<String, Long> heard = new HashMap<String, Long>();
         for (Song s : all) {
@@ -61,7 +63,7 @@ final class Plan {
             Long at = played.get(s.path);
             r.s = s; r.ago = at == null ? now : now - at; r.rested = r.ago > 14 * DAY;
             r.base = -Math.abs(s.bpm - center) / 60.0 - (s.density > 6.5 ? 0.8 : 0) + 1.2 * dice(seed + s.path)
-                + 2 * Mood.fit(s.mood, want) - (night && s.mood != null && s.mood.contains("intense") ? 2 : 0);
+                + 2 * Mood.fit(s.mood, want) - (night && s.mood != null && s.mood.contains("intense") ? 2 : 0) + fit.score(s);
             String w = Names.who(s);
             if (!by.containsKey(w)) by.put(w, new ArrayList<Row>());
             by.get(w).add(r);
@@ -102,8 +104,9 @@ final class Plan {
         for (Show.Talk t : show.talks) if (t.url != null) talks.add(t);
         int per = minutes >= 75 ? 2 : 1, n = talks.size(), h = n > 1 && talks.get(0).key.equals("hi") ? 1 : 0;
         int gaps = n == 0 ? 6 : h + (n - 1 - h) * per, main = night ? gaps : gaps + TAIL, slow = night ? TAIL : 0;
+        Facts.Want fit = new Facts.Want(show.ch, show.corner, now);
         String seed = show.date + "|" + show.ch + "|";
-        List<Song> a = rank(all, tempo, played, seed, night, Mood.want(show), null, now), m = new ArrayList<Song>(), s = new ArrayList<Song>();
+        List<Song> a = rank(all, tempo, played, seed, night, Mood.want(show), null, now, fit), m = new ArrayList<Song>(), s = new ArrayList<Song>();
         if (night && tempo == SLOW) {
             List<Song> pick = new ArrayList<Song>(a.subList(0, Math.min(a.size(), main + slow)));
             Collections.sort(pick, FASTER);
@@ -114,7 +117,7 @@ final class Plan {
             if (night) {
                 Set<String> used = new HashSet<String>();
                 for (Song x : m) used.add(Names.who(x));
-                List<Song> b = rank(all, SLOW, played, seed, true, Mood.want(show), used, now);
+                List<Song> b = rank(all, SLOW, played, seed, true, Mood.want(show), used, now, fit);
                 s.addAll(b.subList(0, Math.min(b.size(), slow)));
                 Collections.sort(m, FASTER); Collections.sort(s, FASTER);
             }
@@ -163,7 +166,7 @@ final class Plan {
     private static Plan space(Show show, List<Song> all, int tempo, int minutes, Map<String, Long> played, long now) {
         List<Show.Talk> talks = show.talks.subList(0, Math.min(show.talks.size(), minutes >= 75 ? 3 : 2));
         double talk = 0; for (Show.Talk t : talks) talk += t.sec;
-        List<Song> a = rank(all, tempo, played, show.date + "|space|", false, java.util.Arrays.asList("calm", "wistful", "dreamy"), null, now);
+        List<Song> a = rank(all, tempo, played, show.date + "|space|", false, java.util.Arrays.asList("calm", "wistful", "dreamy"), null, now, new Facts.Want("space", "", now));
         Plan p = new Plan();
         int k = talks.size(), n = 0; double best = 1e9, tot = talk;
         for (int i = 1; i <= Math.min(2 * k + 4, a.size()); i++) {
