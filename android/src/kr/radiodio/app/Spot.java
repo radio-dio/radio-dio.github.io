@@ -13,6 +13,8 @@ final class Spot {
     /** 회의 꼭지. 낭독 채널은 이것으로 같은 글을 다시 부른다 */
     final List<String> talks = new ArrayList<String>();
     int ms;
+    /** 적어 둔 때 */
+    long when;
     private int at;
     private final List<String[]> rows = new ArrayList<String[]>();
 
@@ -38,7 +40,7 @@ final class Spot {
             String[] l = text.split("\n"), a = l[0].split("\t", -1);
             long w = Long.parseLong(a[1]);
             if (!a[0].equals("1") || now - w > KEEP || now < w - 60000) return null;
-            Spot s = new Spot();
+            Spot s = new Spot(); s.when = w;
             s.date = a[2]; s.at = Integer.parseInt(a[3]); s.ms = Integer.parseInt(a[4]); s.scene = a[5]; s.sky = a[6];
             for (int i = 7; i < a.length; i++) s.talks.add(a[i]);
             for (int i = 1; i < l.length; i++) s.rows.add(l[i].split("\t", -1));

@@ -1,6 +1,6 @@
 package android.media;
 import java.util.*;
-import android.os.Handler; public class MediaPlayer{ public static final List<MediaPlayer> live=Collections.synchronizedList(new ArrayList<MediaPlayer>());public static Map<Object,Integer> dur=new HashMap<Object,Integer>();public static Set<Object> bad=new HashSet<Object>();
+import android.os.Handler; public class MediaPlayer{ public static final List<MediaPlayer> live=new java.util.concurrent.CopyOnWriteArrayList<MediaPlayer>();public static Map<Object,Integer> dur=new HashMap<Object,Integer>();public static Set<Object> bad=new HashSet<Object>();
  public interface OnCompletionListener{void onCompletion(MediaPlayer m);}public interface OnErrorListener{boolean onError(MediaPlayer m,int a,int b);}
  public Object src;int d;long base,since=-1;public float v=1;boolean dead;OnCompletionListener c;Handler h=new Handler(null);
  public MediaPlayer(){live.add(this);} void ck(){if(dead)throw new IllegalStateException("해제됨");}

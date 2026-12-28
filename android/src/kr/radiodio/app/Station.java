@@ -139,10 +139,11 @@ final class Station {
         String scene = scene(c);
         if (scene.equals("weather")) Weather.refresh(c);
         Spot s = fresh ? null : spot(c, "now");
-        if (s != null && s.scene.equals(scene)) {
+        // 잠깐 껐다 켠 것이 아니면 듣던 곡 대신 새 곡부터
+        if (s != null && s.scene.equals(scene) && System.currentTimeMillis() - s.when < 30 * 60000L) {
             Ready q = new Ready(); q.at = System.currentTimeMillis();
             q.show = new Show(); q.show.ch = "now"; q.show.date = s.date; q.show.corner = Now.name(scene); q.show.title = "Now";
-            if (restore(c, "now", q, s)) { synchronized (Station.class) { ready.put("now", q); } return q; }
+            if (restore(c, "now", q, s)) { q.plan.skip(q.resume, Library.songs(c), Library.played(c), s.when); synchronized (Station.class) { ready.put("now", q); } return q; }
         }
         if (!fresh && r != null && scene.equals(r.plan.scene) && !r.plan.items.isEmpty() && System.currentTimeMillis() - r.at < 30 * 60000L) return r;
         Ready q = new Ready();
@@ -156,11 +157,11 @@ final class Station {
 
     static void more(Context c, Plan p, int n) {
         p.foreign = foreign(c);
-        Now.add(p, Library.songs(c), Library.played(c, "now"), tempo(c, "now"), p.scene.equals("weather") ? Weather.sky : null, java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY), System.currentTimeMillis(), new java.util.Random(), n);
+        Now.add(p, Library.songs(c), Library.played(c), tempo(c, "now"), p.scene.equals("weather") ? Weather.sky : null, java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY), System.currentTimeMillis(), new java.util.Random(), n);
     }
 
     static Plan plan(Context c, Show s) {
-        return Plan.of(s, Library.songs(c), tempo(c, s.ch), minutes(c), Library.played(c, s.ch), System.currentTimeMillis());
+        return Plan.of(s, Library.songs(c), tempo(c, s.ch), minutes(c), Library.played(c), System.currentTimeMillis());
     }
 
     /** 뒤에서 부를 것 */

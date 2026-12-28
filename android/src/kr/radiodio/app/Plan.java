@@ -15,6 +15,8 @@ final class Plan {
     static final int SLOW = 0, MID = 1, FAST = 2;
     static final int TAIL = 2;
     private static final long DAY = 86400000L;
+    /** 한 번 튼 노래가 쉬는 동안. 아직 안 튼 곡이 다 나온 뒤에야 오래된 것부터 다시 나온다 */
+    static final long REST = 60 * DAY;
 
     static final class Item {
         int kind, no, step;
@@ -48,22 +50,42 @@ final class Plan {
 
     private static final class Row { Song s; double f, base; long ago; boolean rested; int turn; }
 
-    /** 두 주 안에 튼 곡은 쉬고, 가수마다 한 곡씩 내세워 가수끼리 견준다 */
+    /** Now를 이어 들을 때, 그 사이 다른 채널에서 나온 노래는 남은 순서에서 뺀다 */
+    void skip(int at, List<Song> all, Map<String, Long> played, long since) {
+        Past past = new Past(all, played);
+        for (int i = items.size() - 1; i > at; i--) if (items.get(i).kind == SONG && past.last(items.get(i).song) > since) items.remove(i);
+        for (int i = at + 1; i < items.size(); i++) items.get(i).no = items.get(i - 1).no + 1;
+        if (!items.isEmpty()) songs = items.get(items.size() - 1).no;
+    }
+
+    /** 어느 채널에서든 언제 나왔는지. 노래(같은 노래의 다른 파일까지)와 가수마다 */
+    static final class Past {
+        private final Map<String, Long> song = new HashMap<String, Long>(), who = new HashMap<String, Long>();
+
+        Past(List<Song> all, Map<String, Long> played) {
+            for (Song s : all) { Long at = played.get(s.path); if (at != null) { late(song, Names.same(s), at); late(who, Names.who(s), at); } }
+        }
+
+        private static void late(Map<String, Long> m, String k, long at) { Long b = m.get(k); if (b == null || at > b) m.put(k, at); }
+
+        /** 나온 적이 없으면 0 */
+        long last(Song s) { Long at = song.get(Names.same(s)); return at == null ? 0 : at; }
+        boolean rested(Song s, long now) { return now - last(s) > REST; }
+        /** 가수가 방금 나왔으면 3, 이레가 지나면 0 */
+        double tired(String w, long now) { Long at = who.get(w); return at == null ? 0 : 3 * Math.max(0, 1 - (now - at) / (7.0 * DAY)); }
+    }
+
+    /** 두 달 안에 튼 곡은 쉬고, 가수마다 한 곡씩 내세워 가수끼리 견준다 */
     static List<Song> rank(List<Song> all, int feel, final Map<String, Long> played, String seed, boolean night, List<String> want, Set<String> avoid, long now, Facts.Want fit) {
         int center = feel == SLOW ? 68 : feel == MID ? 95 : 122;
-        Map<String, Long> heard = new HashMap<String, Long>();
-        for (Song s : all) {
-            Long at = played.get(s.path);
-            if (at != null) { String w = Names.who(s); Long b = heard.get(w); if (b == null || at > b) heard.put(w, at); }
-        }
+        Past past = new Past(all, played);
         Map<String, List<Row>> by = new HashMap<String, List<Row>>();
         for (Song s : all) {
             if (s.bpm <= 0 || feel(s) != feel) continue;
             Row r = new Row();
-            Long at = played.get(s.path);
-            r.s = s; r.ago = at == null ? now : now - at; r.rested = r.ago > 14 * DAY;
+            r.s = s; r.ago = now - past.last(s); r.rested = past.rested(s, now);
             r.base = -Math.abs(s.bpm - center) / 60.0 - (s.density > 6.5 ? 0.8 : 0) + 1.2 * dice(seed + s.path)
-                + 2 * Mood.fit(s.mood, want) - (night && s.mood != null && s.mood.contains("intense") ? 2 : 0) + fit.score(s);
+                + 2 * Mood.fit(s.mood, want, dice(seed + "mood|" + s.path)) - (night && s.mood != null && s.mood.contains("intense") ? 2 : 0) + fit.score(s);
             String w = Names.who(s);
             if (!by.containsKey(w)) by.put(w, new ArrayList<Row>());
             by.get(w).add(r);
@@ -72,8 +94,7 @@ final class Plan {
         for (Map.Entry<String, List<Row>> e : by.entrySet()) {
             for (Row r : e.getValue()) r.f = r.base;
             Collections.sort(e.getValue(), BEST);
-            Long h = heard.get(e.getKey());
-            double late = h == null ? 0 : 3 * Math.max(0, 1 - (now - h) / (7.0 * DAY)), g = 1.2 * dice(seed + "who|" + e.getKey());
+            double late = past.tired(e.getKey(), now), g = 1.2 * dice(seed + "who|" + e.getKey());
             int i = 0;
             for (Row r : e.getValue()) {
                 r.turn = i++; r.f = r.base + g - late;
@@ -83,8 +104,11 @@ final class Plan {
         Collections.sort(first, BEST);
         Collections.sort(again, new Comparator<Row>() { @Override public int compare(Row a, Row b) { return a.turn != b.turn ? a.turn - b.turn : BEST.compare(a, b); } });
         List<Song> out = new ArrayList<Song>();
-        for (Row r : first) out.add(r.s);
-        for (Row r : again) out.add(r.s);
+        Set<String> once = new HashSet<String>();
+        List<Song> twin = new ArrayList<Song>();               // 같은 노래의 다른 파일은 맨 뒤로
+        for (Row r : first) (once.add(Names.same(r.s)) ? out : twin).add(r.s);
+        for (Row r : again) (once.add(Names.same(r.s)) ? out : twin).add(r.s);
+        out.addAll(twin);
         return out;
     }
 

@@ -36,6 +36,9 @@ final class Mood {
         return new ArrayList<String>();
     }
 
+    /** 분위기를 모르는 곡은 그때그때의 운(0~1)으로 견준다. 늘 뒤로 밀리면 그 곡들은 거의 나오지 않는다 */
+    static double fit(List<String> m, List<String> want, double luck) { return (m == null || m.isEmpty()) && !want.isEmpty() ? luck : fit(m, want); }
+
     static double fit(List<String> m, List<String> want) {
         if (m == null || m.isEmpty() || want.isEmpty()) return 0.3;
         for (String s : m) if (want.contains(s)) return 1;

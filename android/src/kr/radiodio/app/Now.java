@@ -16,7 +16,6 @@ final class Now {
     static final String[] KEYS = {"walk", "workout", "labor", "desk", "road", "sleep", "weather"}, NAMES = {"Walk", "Workout", "Labor", "Desk", "Road", "Easy", "Weather"};
     private static final String[][] SKY = {{"clear", "Clear", "bright", "driving"}, {"clearnight", "Clear", "dreamy", "calm"}, {"cloudy", "Cloudy", "wistful", "calm"}, {"fog", "Fog", "dreamy", "lonely"},
         {"rain", "Rain", "lonely", "wistful"}, {"snow", "Snow", "tender", "warm"}, {"storm", "Storm", "grand", "intense"}, {"windy", "Windy", "grand", "intense"}};
-    private static final long REST = 3 * 86400000L;
 
     static final class Spec { int lo, hi, c; List<String> moods; boolean inst, must; }
 
@@ -51,7 +50,7 @@ final class Now {
         return s(86, 116, 100, "warm", "bright");
     }
 
-    private static final class Row { Song t; double v; int turn; }
+    private static final class Row { Song t; double v; int turn; boolean rested; long last; }
 
     /** 뒤에 n곡을 붙인다 */
     static void add(Plan p, List<Song> all, Map<String, Long> played, int tempo, String sky, int hour, long now, Random r, int n) {
@@ -87,20 +86,24 @@ final class Now {
         Song last = p.items.isEmpty() ? null : p.items.get(p.items.size() - 1).song;
         List<Song> out = new ArrayList<Song>();
         List<Song> rows = new ArrayList<Song>();
+        Plan.Past past = new Plan.Past(all, played);
+        Set<String> done = new HashSet<String>();               // 이번 순서에 나온 노래
+        for (Song t : all) if (p.used.contains(t.path)) done.add(Names.same(t));
         while (out.size() < n) {
             if (rows.isEmpty()) {
                 List<Song> free = new ArrayList<Song>();
-                for (Song t : list) if (!p.used.contains(t.path)) free.add(t);
+                for (Song t : list) if (!done.contains(Names.same(t))) free.add(t);
                 if (free.isEmpty()) {                          // 한 바퀴 다 돌았으면 처음부터
-                    p.used.clear();
+                    p.used.clear(); done.clear();
                     Song before = out.isEmpty() ? last : out.get(out.size() - 1);
                     for (Song t : list) if (list.size() < 3 || before == null || !t.path.equals(before.path)) free.add(t);
                 }
-                rows = line(free, q, p.scene, played, now, r, new Facts.Want("now", "", now));
+                rows = line(free, q, p.scene, past, now, r, new Facts.Want("now", "", now));
             }
             int k = 0;
             for (int i = 0; near > 0 && i < rows.size(); i++) if (!recent.subList(Math.max(0, recent.size() - near), recent.size()).contains(Names.who(rows.get(i)))) { k = i; break; }
             Song t = rows.remove(k);
+            if (!done.add(Names.same(t))) continue;              // 같은 노래의 다른 파일
             out.add(t); recent.add(Names.who(t)); p.used.add(t.path);
         }
         boolean sleep = p.scene.equals("sleep");
@@ -112,19 +115,19 @@ final class Now {
         }
     }
 
-    /** 가수마다 가장 어울리는 한 곡씩 앞에 세운다 */
-    private static List<Song> line(List<Song> free, Spec q, String scene, Map<String, Long> played, long now, Random r, Facts.Want fit) {
+    /** 두 달 안에 나온 곡은 뒤로(오래된 것부터). 나머지는 가수마다 가장 어울리는 한 곡씩 앞에 세운다 */
+    private static List<Song> line(List<Song> free, Spec q, String scene, Plan.Past past, long now, Random r, Facts.Want fit) {
         Map<String, List<Row>> by = new HashMap<String, List<Row>>();
         for (Song t : free) {
             Row o = new Row(); o.t = t;
-            Long at = played.get(t.path);
-            o.v = 2 * Mood.fit(t.mood, q.moods) - Math.abs(t.bpm - q.c) / 40.0 - (t.density > 6.5 && (scene.equals("desk") || scene.equals("sleep")) ? 0.8 : 0)
-                - (at != null && now - at < REST ? 2.5 : 0) - (!scene.equals("workout") && !q.must && t.mood != null && t.mood.contains("intense") ? 1.5 : 0) + 1.2 * r.nextDouble() + fit.score(t);
+            o.last = past.last(t); o.rested = past.rested(t, now);
+            o.v = 2 * Mood.fit(t.mood, q.moods, r.nextDouble()) - Math.abs(t.bpm - q.c) / 40.0 - (t.density > 6.5 && (scene.equals("desk") || scene.equals("sleep")) ? 0.8 : 0)
+                - past.tired(Names.who(t), now) - (!scene.equals("workout") && !q.must && t.mood != null && t.mood.contains("intense") ? 1.5 : 0) + 1.2 * r.nextDouble() + fit.score(t);
             String w = Names.who(t);
             if (!by.containsKey(w)) by.put(w, new ArrayList<Row>());
             by.get(w).add(o);
         }
-        Comparator<Row> best = new Comparator<Row>() { @Override public int compare(Row a, Row b) { return a.turn != b.turn ? a.turn - b.turn : Double.compare(b.v, a.v); } };
+        Comparator<Row> best = new Comparator<Row>() { @Override public int compare(Row a, Row b) { return a.rested != b.rested ? (a.rested ? -1 : 1) : !a.rested && a.last != b.last ? Long.compare(a.last, b.last) : a.turn != b.turn ? a.turn - b.turn : Double.compare(b.v, a.v); } };
         List<Row> all = new ArrayList<Row>();
         for (List<Row> l : by.values()) {
             Collections.sort(l, best);

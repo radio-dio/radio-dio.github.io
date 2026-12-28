@@ -163,24 +163,24 @@ final class Library {
         } catch (Exception e) { Rec.add("저장하지 못함: " + e); }
     }
 
-    private static final Map<String, Map<String, Long>> books = new HashMap<String, Map<String, Long>>();
-    /** Now는 사흘, 나머지 채널은 두 주를 쉬므로 기록을 따로 둔다 */
-    private static String book(String ch) { return ch.equals("now") ? "played-now.tsv" : "played.tsv"; }
+    private static Map<String, Long> book;
 
-    static synchronized Map<String, Long> played(Context c, String ch) {
-        Map<String, Long> m = books.get(book(ch));
-        if (m == null) {
-            m = new HashMap<String, Long>();
-            for (String l : lines(new File(c.getFilesDir(), book(ch)))) try { String[] a = l.split("\t"); m.put(a[0], Long.parseLong(a[1])); } catch (RuntimeException ignored) { }
-            books.put(book(ch), m);
+    /** 튼 기록. 모든 채널이 함께 쓴다(played-now.tsv는 1.10까지 Now만 따로 적던 것) */
+    static synchronized Map<String, Long> played(Context c) {
+        if (book == null) {
+            Map<String, Long> m = new HashMap<String, Long>();
+            for (String f : new String[]{"played.tsv", "played-now.tsv"})
+                for (String l : lines(new File(c.getFilesDir(), f))) try { String[] a = l.split("\t"); long t = Long.parseLong(a[1]); Long b = m.get(a[0]); if (b == null || t > b) m.put(a[0], t); } catch (RuntimeException ignored) { }
+            book = m;
         }
-        return new HashMap<String, Long>(m);
+        return new HashMap<String, Long>(book);
     }
 
     static synchronized void markPlayed(Context c, Song s, String ch) {
-        played(c, ch);
-        books.get(book(ch)).put(s.path, System.currentTimeMillis());
-        append(c, book(ch), s.path.replace('\t', ' ') + "\t" + System.currentTimeMillis());
+        played(c);
+        String p = s.path.replace('\t', ' ');
+        book.put(p, System.currentTimeMillis());
+        append(c, "played.tsv", p + "\t" + System.currentTimeMillis());
     }
 
     /** 아직 안 잰 곡을 섞어서 */

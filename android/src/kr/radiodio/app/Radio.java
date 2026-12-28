@@ -283,7 +283,7 @@ public final class Radio extends Service {
         long clock = android.os.SystemClock.elapsedRealtime();
         if (sleepMin > 0 && sleepAt == 0) sleepAt = clock + sleepMin * 60000L;
         if (sleepMin > 0 && clock >= sleepAt) { sleepMin = 0; sleepAt = 0; pause("잠들기 타이머"); return; }
-        if (p > 30000 && !counted) { counted = true; Plan.Item x = plan.items.get(at); if (x.kind == Plan.SONG) mark(x.song); }
+        if (p > 3000 && !counted) { counted = true; Plan.Item x = plan.items.get(at); if (x.kind == Plan.SONG) mark(x.song); }
         Plan.Item y = plan.items.get(at);
         if (y.kind == Plan.TALK && y.talk.read && d > 0 && p > d * 0.8 && !y.talk.key.equals(told)) { told = y.talk.key; Station.markHeard(this2(), told); }
         volume();
