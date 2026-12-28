@@ -504,8 +504,10 @@ public final class MainActivity extends Activity implements Radio.Ui {
         inside.addView(bring, lp(-1, -2, 0, dp(16)));
         title("Gemini key", 22);
         keyBox = new EditText(this);
+        keyBox.setSingleLine();                               // 가리기를 풀어 버리므로 반드시 아래 두 줄보다 먼저
         keyBox.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        keyBox.setTextSize(16); keyBox.setTextColor(INK); keyBox.setSingleLine(); keyBox.setContentDescription("제미나이 키");
+        keyBox.setTransformationMethod(android.text.method.PasswordTransformationMethod.getInstance());
+        keyBox.setTextSize(16); keyBox.setTextColor(INK); keyBox.setContentDescription("제미나이 키");
         keyBox.setText(Station.prefs(this).getString("key", ""));
         keyBox.setBackground(box(Skin.mix(skin.screen, 0xff000000, 0.35f), 12)); keyBox.setPadding(dp(14), 0, dp(14), 0); keyBox.setMinHeight(dp(50));
         inside.addView(keyBox, lp(-1, -2, 0, dp(8)));
