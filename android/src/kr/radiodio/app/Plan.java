@@ -14,6 +14,7 @@ final class Plan {
     static final int TALK = 0, SONG = 1, SIG = 2;
     static final int SLOW = 0, MID = 1, FAST = 2;
     static final int TAIL = 2;
+    private static final List<String> LIT = java.util.Arrays.asList("calm", "wistful", "dreamy");
     private static final long DAY = 86400000L;
     /** 한 번 튼 노래가 쉬는 동안. 아직 안 튼 곡이 다 나온 뒤에야 오래된 것부터 다시 나온다 */
     static final long REST = 60 * DAY;
@@ -58,18 +59,44 @@ final class Plan {
         if (!items.isEmpty()) songs = items.get(items.size() - 1).no;
     }
 
+    /** 전에 짜 둔 방송을 이어 들을 때, 그 뒤 다른 채널에서 나온 노래를 쉰 곡으로 바꾼다. at부터(half면 그다음부터), pick은 작가가 고른 자리라 그대로 */
+    int renew(Show show, int at, boolean half, int pick, List<Song> all, Map<String, Long> played, long now) {
+        Past past = new Past(all, played);
+        Set<String> have = new HashSet<String>(), singers = new HashSet<String>();
+        for (Item x : items) if (x.kind == SONG) { have.add(Names.same(x.song)); singers.add(Names.who(x.song)); }
+        Map<Integer, List<Song>> lines = new HashMap<Integer, List<Song>>();
+        int n = 0;
+        for (int i = Math.max(0, half ? at + 1 : at); i < items.size(); i++) {
+            Item x = items.get(i);
+            if (x.kind != SONG || i == pick || past.rested(x.song, now)) continue;
+            int f = x.song.bpm > 0 ? feel(x.song) : MID;
+            if (!lines.containsKey(f)) lines.put(f, rank(all, f, played, show.date + "|" + show.ch + "|" + now + "|", show.ch.equals("night"),
+                show.ch.equals("space") ? LIT : Mood.want(show), singers, now, new Facts.Want(show.ch, show.corner, now)));
+            for (Song s : lines.get(f)) if (past.rested(s, now) && have.add(Names.same(s))) { x.song = s; n++; break; }
+        }
+        return n;
+    }
+
     /** 어느 채널에서든 언제 나왔는지. 노래(같은 노래의 다른 파일까지)와 가수마다 */
     static final class Past {
         private final Map<String, Long> song = new HashMap<String, Long>(), who = new HashMap<String, Long>();
+        /** 제목마다 {길이, 때}. 가수가 다르게 적혔거나 비어 있어도 제목과 길이가 같으면 같은 녹음으로 본다 */
+        private final Map<String, List<double[]>> cut = new HashMap<String, List<double[]>>();
 
         Past(List<Song> all, Map<String, Long> played) {
-            for (Song s : all) { Long at = played.get(s.path); if (at != null) { late(song, Names.same(s), at); late(who, Names.who(s), at); } }
+            for (Song s : all) { Long at = played.get(s.path); if (at != null) { late(song, Names.same(s), at); late(who, Names.who(s), at);
+                if (s.sec > 0) { String t = Names.title(s); if (!cut.containsKey(t)) cut.put(t, new ArrayList<double[]>()); cut.get(t).add(new double[]{s.sec, at}); } } }
         }
 
         private static void late(Map<String, Long> m, String k, long at) { Long b = m.get(k); if (b == null || at > b) m.put(k, at); }
 
         /** 나온 적이 없으면 0 */
-        long last(Song s) { Long at = song.get(Names.same(s)); return at == null ? 0 : at; }
+        long last(Song s) {
+            Long b = song.get(Names.same(s)); long at = b == null ? 0 : b;
+            List<double[]> l = cut.get(Names.title(s));
+            if (l != null) for (double[] c : l) if (Math.abs(c[0] - s.sec) <= 1.5) at = Math.max(at, (long) c[1]);
+            return at;
+        }
         boolean rested(Song s, long now) { return now - last(s) > REST; }
         /** 가수가 방금 나왔으면 3, 이레가 지나면 0 */
         double tired(String w, long now) { Long at = who.get(w); return at == null ? 0 : 3 * Math.max(0, 1 - (now - at) / (7.0 * DAY)); }
@@ -190,7 +217,7 @@ final class Plan {
     private static Plan space(Show show, List<Song> all, int tempo, int minutes, Map<String, Long> played, long now) {
         List<Show.Talk> talks = show.talks.subList(0, Math.min(show.talks.size(), minutes >= 75 ? 3 : 2));
         double talk = 0; for (Show.Talk t : talks) talk += t.sec;
-        List<Song> a = rank(all, tempo, played, show.date + "|space|", false, java.util.Arrays.asList("calm", "wistful", "dreamy"), null, now, new Facts.Want("space", "", now));
+        List<Song> a = rank(all, tempo, played, show.date + "|space|", false, LIT, null, now, new Facts.Want("space", "", now));
         Plan p = new Plan();
         int k = talks.size(), n = 0; double best = 1e9, tot = talk;
         for (int i = 1; i <= Math.min(2 * k + 4, a.size()); i++) {

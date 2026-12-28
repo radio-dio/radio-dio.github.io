@@ -14,7 +14,9 @@ import java.util.TimeZone;
 
 /** 채널마다 오늘 회와 순서 */
 final class Station {
-    static final class Ready { Show show; Plan plan; long at; List<String[]> past = new ArrayList<String[]>(); /** 듣던 순서와 그 안의 자리(밀리초). 없으면 -1 */ int resume = -1, ms; }
+    static final class Ready {
+        /** 순서를 짠 때 */
+        long made = System.currentTimeMillis(); Show show; Plan plan; long at; List<String[]> past = new ArrayList<String[]>(); /** 듣던 순서와 그 안의 자리(밀리초). 없으면 -1 */ int resume = -1, ms; }
 
     /** List에서 고른 지난 회. 앱을 새로 켜면 오늘 회로 돌아온다 */
     static final Map<String, String> want = new HashMap<String, String>();
@@ -77,6 +79,19 @@ final class Station {
         return true;
     }
 
+    private static void renew(Context c, Ready r, int pick) {
+        int n = r.plan.renew(r.show, Math.max(0, r.resume), r.resume >= 0 && r.ms > 0, pick, Library.songs(c), Library.played(c), System.currentTimeMillis());
+        if (n > 0) Rec.add("그 사이 나온 곡 " + n + "개를 바꿈");
+    }
+
+    /** 짜 둔 뒤에 다른 채널에서 나온 노래가 있으면 바꾼다. pick은 작가가 고른 자리(없으면 -1). 뒤에서 부를 것 */
+    static void fresh(Context c, String ch, Ready r, int pick) {
+        if (Library.last <= r.made) return;
+        if (!ch.equals("now")) renew(c, r, pick);
+        else if (pick < 0) { r.plan.skip(r.resume, Library.songs(c), Library.played(c), r.made); if (r.plan.items.size() < 6) more(c, r.plan, 10); }
+        r.made = System.currentTimeMillis();
+    }
+
     /** 인터넷을 쓴다(뒤에서 부를 것) */
     static Ready load(Context c, String ch) throws Exception {
         if (ch.equals("now")) return now(c, false);
@@ -84,6 +99,7 @@ final class Station {
         if (s != null && want.get(ch) != null && !want.get(ch).equals(s.date)) s = null;
         Ready r = ch.equals("space") ? space(c, s) : talkShow(ch, s);
         if (!restore(c, ch, r, s)) r.plan = plan(c, r.show);
+        else renew(c, r, -1);
         synchronized (Station.class) { ready.put(ch, r); }
         return r;
     }

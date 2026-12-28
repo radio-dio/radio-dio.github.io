@@ -10,5 +10,7 @@ final class Song {
     char inst = '?';
     /** 시대, 언어, 계절, 시간대. null = 아직 안 물음 */
     Facts facts;
+    /** 크롬 라디오가 마지막으로 튼 때(Merge가 채운다) */
+    long heard;
     double sec, rms = -21, density;
 }

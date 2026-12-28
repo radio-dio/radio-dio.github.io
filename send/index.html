@@ -40,16 +40,17 @@ function read() {
     };
   });
 }
+const store = k => { try { return JSON.parse(localStorage.getItem('nightradio-' + k) || '{}'); } catch (e) { return {}; } }, heard = store('played'), heardNow = store('played-now');
 function line([key, t]) {
   const p = key.split('|'), path = (p.length === 3 ? p[0] : key).replace(/[\t\r\n]/g, ' '), num = n => Number.isFinite(n) ? String(Math.round(n * 1000) / 1000) : '';
   const beat = t.bpm > 0 && !t.err && Number.isFinite(t.rmsDb) && Number.isFinite(t.density);
   return [path, t.size ?? p[1] ?? '', beat ? Math.round(t.bpm) : '', beat ? num(t.rmsDb) : '', beat ? num(t.density) : '', Array.isArray(t.mood) ? t.mood.join(',') : '-',
-    t.inst === true ? (t.inst2 || t.instMe ? '1' : '?') : t.inst === false ? '0' : '?'].join('\t');
+    t.inst === true ? (t.inst2 || t.instMe ? '1' : '?') : t.inst === false ? '0' : '?', Math.max(heard[path] || 0, heardNow[path] || 0) || ''].join('\t');
 }
 read().then(all => {
   const beat = all.filter(([, t]) => t.bpm > 0 && !t.err).length, mood = all.filter(([, t]) => Array.isArray(t.mood)).length;
   if (!beat && !mood) throw new Error('empty');
-  $('count').textContent = `빠르기 ${nn(beat)}곡, 분위기 ${nn(mood)}곡`;
+  $('count').textContent = `빠르기 ${nn(beat)}곡, 분위기 ${nn(mood)}곡, 튼 기록 ${nn(all.filter(([k]) => { const p = k.split('|'), q = p.length === 3 ? p[0] : k; return heard[q] || heardNow[q]; }).length)}곡`;
   file = new File(['RADIODIO-SONGS-1\n' + all.map(line).join('\n') + '\n'], 'radiodio-songs.txt', {type: 'text/plain'});
   $('go').disabled = false;
 }).catch(() => { $('count').textContent = '여기에는 남겨 둔 곡 값이 없어요. 평소 라디오를 듣는 크롬에서 열어 주세요.'; });

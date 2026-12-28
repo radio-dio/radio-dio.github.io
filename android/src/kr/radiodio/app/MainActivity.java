@@ -151,8 +151,8 @@ public final class MainActivity extends Activity implements Radio.Ui {
                 java.io.InputStream in = getContentResolver().openInputStream(u);
                 byte[] b;
                 try { b = Net.read(in); } finally { in.close(); }
-                int[] n = !Library.allowed(MainActivity.this) ? new int[]{0, 0, 0} : Library.take(MainActivity.this, new String(b, "UTF-8"));
-                w = n == null ? "라디오에서 보낸 파일이 아니에요" : !Library.allowed(MainActivity.this) ? "먼저 음악을 허용해 주세요" : n[0] == 0 ? "맞는 곡을 찾지 못했어요" : "받았어요. 빠르기 " + nn(n[1]) + "곡, 분위기 " + nn(n[2]) + "곡";
+                int[] n = !Library.allowed(MainActivity.this) ? new int[]{0, 0, 0, 0} : Library.take(MainActivity.this, new String(b, "UTF-8"));
+                w = n == null ? "라디오에서 보낸 파일이 아니에요" : !Library.allowed(MainActivity.this) ? "먼저 음악을 허용해 주세요" : n[0] == 0 ? "맞는 곡을 찾지 못했어요" : "받았어요. 빠르기 " + nn(n[1]) + "곡, 분위기 " + nn(n[2]) + "곡, 튼 기록 " + nn(n[3]) + "곡";
                 if (untouched()) Station.again(MainActivity.this, ch);
             } catch (Exception e) { w = "받지 못했어요"; Rec.add("곡 값을 받지 못함: " + e); }
             final String t = w;

@@ -48,12 +48,16 @@ final class Names {
 
     private static String clean(String s) { return s == null || s.equals("<unknown>") ? "" : s.trim(); }
 
+    /** 라이브·리마스터 같은 꼬리를 뗀 제목 */
+    static String title(Song s) {
+        String t = plain(s.title.replaceAll("\\([^()]*\\)|\\[[^\\[\\]]*\\]", " ").replaceAll("(?i)\\s-\\s.*\\b(?:live|remaster(?:ed)?|version|ver|mix|edit)\\b.*$", ""));
+        return t.isEmpty() ? plain(s.title) : t;
+    }
+
     /** 같은 노래를 묶는 이름. 앨범과 모음집에 따로 든 파일, 라이브·리마스터판을 하나로 본다. 가수를 모르면 파일마다 따로 */
     static String same(Song s) {
         String w = who(s);
-        if (w.startsWith("key:")) return w;
-        String t = plain(s.title.replaceAll("\\([^()]*\\)|\\[[^\\[\\]]*\\]", " ").replaceAll("(?i)\\s-\\s.*\\b(?:live|remaster(?:ed)?|version|ver|mix|edit)\\b.*$", ""));
-        return w + "|" + (t.isEmpty() ? plain(s.title) : t);
+        return w.startsWith("key:") ? w : w + "|" + title(s);
     }
 
     /** 같은 가수를 묶는 이름. 괄호 속 다른 이름과 feat.는 뗀다 */

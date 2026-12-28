@@ -103,11 +103,16 @@ public final class Radio extends Service {
         return START_NOT_STICKY;
     }
 
-    private void begin(String c, int start) {
+    private void begin(String c, final int start) {
         reset();
         ch = c;
-        Station.Ready r = Station.peek(c);
-        if (r != null && r.plan != null && !r.plan.items.isEmpty()) take(r, start); else prepareShow(start, 0);
+        final int t = token;
+        final Station.Ready r = Station.peek(c);
+        if (r != null && r.plan != null && !r.plan.items.isEmpty()) loader.execute(new Runnable() { @Override public void run() {
+            try { Station.fresh(Radio.this, ch, r, start); } catch (RuntimeException e) { Rec.add("곡을 바꾸지 못함: " + e); }
+            h.post(new Runnable() { @Override public void run() { if (t == token && !gone) take(r, start); } });
+        } });
+        else prepareShow(start, 0);
     }
 
     private void reset() {

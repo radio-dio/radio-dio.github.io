@@ -168,6 +168,15 @@ public class T {
               for (Plan.Item i : p.items) if (i.kind == Plan.SONG) { tot++; ok(seen.add(Names.same(i.song)), c + " 되풀이 " + i.song.path); if (i.song.mood.isEmpty()) blank++; hp.put(i.song.path, tt); } }
           ok(blank * 100 / tot >= 15, "분위기 모르는 곡 " + blank + "/" + tot);
           Plan rpl = new Plan(); rpl.scene = "walk"; Now.add(rpl, ms, none, 1, null, 10, now, new Random(1), 14); String out3 = rpl.items.get(3).song.path; Map<String, Long> o3 = new HashMap<String, Long>(); o3.put(out3, now); o3.put(rpl.items.get(0).song.path, now); rpl.skip(1, ms, o3, now - 5); ok(rpl.items.size() == 13 && rpl.songs == 13 && rpl.items.get(12).no == 13 && !rpl.items.get(3).song.path.equals(out3), "이어 들을 때 그 사이 나온 곡 뺌"); }
+        { // 이어 듣는 방송: 그 사이 나온 곡을 바꾼다
+          List<Song> bs = new ArrayList<Song>(); for (int i = 0; i < 600; i++) { Song s = new Song(); s.path = "z" + i; s.title = "노래" + i; s.artist = "가수" + i % 150; s.bpm = 55 + i % 90; s.sec = 180 + i % 97; s.mood = Arrays.asList(Mood.KEYS.get(i % 11)); bs.add(s); }
+          for (Show sh : new Show[]{night, drive, sp}) { Plan p = Plan.of(sh, bs, 1, 60, none, now); Map<String, Long> h7 = new HashMap<String, Long>(); List<Integer> at7 = new ArrayList<Integer>(); for (int i = 0; i < p.items.size(); i++) if (p.items.get(i).kind == Plan.SONG) { at7.add(i); h7.put(p.items.get(i).song.path, now - 1000); }
+            String a0 = p.items.get(at7.get(0)).song.path, a1 = p.items.get(at7.get(1)).song.path, a2 = p.items.get(at7.get(2)).song.path; int feel2 = Plan.feel(p.items.get(at7.get(2)).song);
+            int k7 = p.renew(sh, at7.get(0), true, at7.get(1), bs, h7, now); ok(k7 == at7.size() - 2 && p.items.get(at7.get(0)).song.path.equals(a0) && p.items.get(at7.get(1)).song.path.equals(a1) && !p.items.get(at7.get(2)).song.path.equals(a2) && Plan.feel(p.items.get(at7.get(2)).song) == feel2, sh.ch + " 바꾼 곡 " + k7 + "/" + at7.size());
+            Set<String> one = new HashSet<String>(); for (int i : at7) ok(one.add(Names.same(p.items.get(i).song)), "겹침"); ok(p.renew(sh, at7.get(0), true, at7.get(1), bs, h7, now) == 0, "두 번째는 그대로"); }
+          Song e1 = new Song(), e2 = new Song(), e3 = new Song(); e1.path = "1"; e2.path = "2"; e3.path = "3"; e1.title = e2.title = e3.title = "Goodbye"; e1.artist = "에어서플라이"; e2.artist = "Air Supply"; e3.artist = "다른 가수"; e1.sec = 241.2; e2.sec = 241.6; e3.sec = 199;
+          Map<String, Long> he = new HashMap<String, Long>(); he.put("1", now); Plan.Past pe = new Plan.Past(Arrays.asList(e1, e2, e3), he); ok(pe.last(e2) == now && pe.last(e3) == 0, "가수 이름이 달라도 같은 녹음");
+          Merge.into(Arrays.asList(e1), Merge.HEAD + "\n1\t0\t90\t-1\t1\tcalm\t0\t12345"); ok(e1.heard == 12345, "크롬에서 튼 때"); }
         // Now
         for (int i = 0; i < all.size(); i++) { Song s = all.get(i); s.mood = Arrays.asList(Mood.KEYS.get(i % 11)); s.inst = i % 9 == 0 ? '1' : i % 9 == 1 ? 'y' : '0'; }
         for (String k : Now.KEYS) {

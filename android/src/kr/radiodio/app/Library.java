@@ -164,6 +164,8 @@ final class Library {
     }
 
     private static Map<String, Long> book;
+    /** 튼 기록이 마지막으로 바뀐 때 */
+    static volatile long last;
 
     /** 튼 기록. 모든 채널이 함께 쓴다(played-now.tsv는 1.10까지 Now만 따로 적던 것) */
     static synchronized Map<String, Long> played(Context c) {
@@ -177,7 +179,9 @@ final class Library {
     }
 
     static synchronized void markPlayed(Context c, Song s, String ch) {
-        played(c);
+        long now = System.currentTimeMillis(), was = new Plan.Past(songs(c), played(c)).last(s), h = (now - was) / 3600000L;
+        Rec.add("곡 「" + s.title + "」 · " + (was == 0 ? "기록에 처음" : h < 48 ? h + "시간 만" : h / 24 + "일 만"));
+        last = now;
         String p = s.path.replace('\t', ' ');
         book.put(p, System.currentTimeMillis());
         append(c, "played.tsv", p + "\t" + System.currentTimeMillis());
@@ -209,7 +213,13 @@ final class Library {
     static int[] take(Context c, String text) {
         List<Song> got = Merge.into(songs(c), text);
         if (got == null) return null;
-        int b = 0, m = 0;
+        int b = 0, m = 0, h = 0;
+        synchronized (Library.class) {
+            Map<String, Long> old = played(c);
+            StringBuilder y = new StringBuilder();
+            for (Song s : got) { String p = s.path.replace('\t', ' '); Long w = old.get(p); if (s.heard > (w == null ? 0 : w)) { h++; book.put(p, s.heard); y.append(y.length() > 0 ? "\n" : "").append(p).append('\t').append(s.heard); } }
+            if (h > 0) { append(c, "played.tsv", y.toString()); last = System.currentTimeMillis(); }
+        }
         StringBuilder t = new StringBuilder(), o = new StringBuilder();
         for (Song s : got) {
             String p = s.path.replace('\t', ' ');
@@ -218,8 +228,8 @@ final class Library {
         }
         if (b > 0) append(c, "tracks.tsv", t.toString());
         if (m > 0) append(c, "moods.tsv", o.toString());
-        Rec.add("지금 라디오에서 받음: 맞는 곡 " + got.size() + ", 빠르기 " + b + ", 분위기 " + m);
-        return new int[]{got.size(), b, m};
+        Rec.add("지금 라디오에서 받음: 맞는 곡 " + got.size() + ", 빠르기 " + b + ", 분위기 " + m + ", 튼 기록 " + h);
+        return new int[]{got.size(), b, m, h};
     }
 
     private static volatile boolean tagging;
