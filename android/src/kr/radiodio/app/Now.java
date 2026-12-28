@@ -13,7 +13,7 @@ import java.util.Set;
 
 /** 이야기 없이, 지금 하는 일에 맞는 곡만 이어진다. 빠르기로 먼저 거르고 분위기로 줄 세운다. 웹 라디오와 같은 규칙 */
 final class Now {
-    static final String[] KEYS = {"walk", "workout", "labor", "desk", "road", "sleep", "weather"}, NAMES = {"Walk", "Workout", "Labor", "Desk", "Road", "Sleep", "Weather"};
+    static final String[] KEYS = {"walk", "workout", "labor", "desk", "road", "sleep", "weather"}, NAMES = {"Walk", "Workout", "Labor", "Desk", "Road", "Easy", "Weather"};
     private static final String[][] SKY = {{"clear", "Clear", "bright", "driving"}, {"clearnight", "Clear", "dreamy", "calm"}, {"cloudy", "Cloudy", "wistful", "calm"}, {"fog", "Fog", "dreamy", "lonely"},
         {"rain", "Rain", "lonely", "wistful"}, {"snow", "Snow", "tender", "warm"}, {"storm", "Storm", "grand", "intense"}, {"windy", "Windy", "grand", "intense"}};
     private static final long REST = 3 * 86400000L;

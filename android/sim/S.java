@@ -31,8 +31,14 @@ public class S{ static int n; static void ok(boolean b,String s){if(!b){for(Stri
     fresh();Station.r=w;r.onStartCommand(air("now"),0,1);run(60*60000L);int was=r.at;Weather.sky="snow";run(120*60000L);ok(r.playing&&!r.stopped&&maxSilent<=300&&r.at>40&&w.plan.items.size()>r.at+5,"끝없이 "+sc+" "+r.at+" "+maxSilent);
     if(sc=="weather")for(int i=was+4;i<w.plan.items.size();i++)ok(Mood.fit(w.plan.items.get(i).song.mood,Arrays.asList("tender","warm"))>0,"눈으로 바뀐 뒤 "+i);
     for(int i=1;i<w.plan.items.size();i++)ok(w.plan.items.get(i).no==w.plan.items.get(i-1).no+1,"번호");System.out.println("now "+sc+": 세 시간에 "+r.at+"곡, 빈틈 최대 "+maxSilent+"ms");r.onDestroy();}
-   // 잠들기: 한 시간 뒤 스스로 멈춤
-   Station.Ready w=new Station.Ready();w.show=new Show();w.show.ch="now";w.show.date="2026-12-26";w.show.corner="Now";w.plan=new Plan();w.plan.scene="sleep";Station.more(null,w.plan,14);fresh();Station.r=w;r.onStartCommand(air("now"),0,1);run(59*60000L);ok(r.playing,"아직 나옴");run(2*60000L);ok(!r.playing&&Radio.sleepMin==0,"한 시간 뒤 멈춤");r.onDestroy();Station.r=keep;}
+   // 붙여 둔 마지막 곡(14번째)으로 바로 옮겨도 이어진다. 그 곡이 깨졌어도
+   for(int broken=0;broken<2;broken++){Station.Ready w=new Station.Ready();w.show=new Show();w.show.ch="now";w.show.date="2026-12-26";w.show.corner="Now";w.plan=new Plan();w.plan.scene="walk";Station.more(null,w.plan,14);
+    fresh();Station.r=w;if(broken==1)MediaPlayer.bad.add("song"+w.plan.items.get(13).song.path);r.onStartCommand(air("now"),0,1);run(20000);r.go(13,false);run(30*60000L);ok(r.playing&&!r.stopped&&r.at>18&&maxSilent<=400,"마지막 곡으로 옮김 "+r.at+" "+maxSilent);r.onDestroy();}
+   // Sleep: 저절로 멈추지 않는다. 타이머를 켰을 때만 멈춘다
+   for(int min:new int[]{0,60}){Station.Ready w=new Station.Ready();w.show=new Show();w.show.ch="now";w.show.date="2026-12-26";w.show.corner="Now";w.plan=new Plan();w.plan.scene="sleep";Station.more(null,w.plan,14);fresh();Station.r=w;Radio.sleep(min);r.onStartCommand(air("now"),0,1);
+    for(int k=1;k<=59;k++){run(60000L);ok(r.playing,"아직 나옴");Plan.Item x=w.plan.items.get(r.at);MediaPlayer m=null;for(MediaPlayer y:MediaPlayer.live)if(y.on()&&y.src.equals("song"+x.song.path))m=y;float full=Plan.gain(x)/Plan.fall(x),part=m.v/full,want=min==0?1:1-0.6f*k/60;ok(Math.abs(part-want)<0.01,"Sleep 소리 "+min+" "+k+"분 "+part+" "+want);if(k%15==0)System.out.println("Sleep 타이머 "+min+"분: "+k+"분째 소리 "+Math.round(part*100)+"%");}
+    run(120*60000L);ok(min==0?r.playing&&r.at>30&&maxSilent<=400:!r.playing&&Radio.sleepMin==0,"Sleep 타이머 "+min+" "+r.at);r.onDestroy();}
+   Station.r=keep;}
   // 단추와 소리 양보
   fresh();r.onStartCommand(new Intent(Radio.PLAY).put("ch","night"),0,1);run(30000);ok(r.playing&&r.at==1,"인사말 "+r.at);
   Context.am.l.onAudioFocusChange(-2);run(5000);ok(!r.playing&&!MediaPlayer.any(),"통화가 오면 멈춤");Context.am.l.onAudioFocusChange(1);run(1000);ok(r.playing,"끝나면 이어서");

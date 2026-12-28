@@ -34,10 +34,7 @@ public final class Radio extends Service {
     static int sleepMin;
     static long sleepAt;
 
-    /** Sleep을 고르면 저절로 켜지는 한 시간 */
-    private static boolean ownTimer;
-
-    static void sleep(int min) { sleepMin = min; ownTimer = false; sleepAt = 0; if (me != null) me.volume(); }
+    static void sleep(int min) { sleepMin = min; sleepAt = 0; if (me != null) me.volume(); }
 
     /** 소리 하나. 둘을 번갈아 쓰며 겹쳐 넘긴다 */
     private static final class Deck { MediaPlayer mp; int i, quiet, fade; boolean done; long over; }
@@ -51,7 +48,7 @@ public final class Radio extends Service {
     private volatile int token;
     private int fails, beat, kept, seekAt = -1, seekMs;
     /** 남은 순서를 하나도 열 수 없음 */
-    private boolean dry, studying, studyingNow;
+    private boolean dry, dryNow, studying, studyingNow;
     private String told;
     private boolean ducked, resumeAfter, counted;
     private volatile boolean gone;
@@ -157,8 +154,6 @@ public final class Radio extends Service {
         session.setActive(true);
         study();
         final Plan s = plan;
-        if ("sleep".equals(s.scene) && sleepMin == 0) { sleepMin = 60; ownTimer = true; }
-        else if (ownTimer && !"sleep".equals(s.scene)) { sleepMin = 0; sleepAt = 0; ownTimer = false; }
         fetcher.execute(new Runnable() { @Override public void run() {        // 목소리를 미리 받아 두어 도중에 인터넷이 끊겨도 이어지게
             for (Plan.Item k : s.items) if (k.kind == Plan.TALK && s == plan && !gone) try { Net.voice(Radio.this, k.talk.url); } catch (Exception e) { Rec.add("목소리 미리 받기 실패: " + e.getMessage()); }
         } });
@@ -198,7 +193,8 @@ public final class Radio extends Service {
     }
 
     private void load(final int i, final boolean now) {
-        if (plan == null || i >= plan.items.size()) return;
+        if (plan == null) return;
+        if (i >= plan.items.size()) { beyond(now); return; }
         final int t = token;
         loader.execute(new Runnable() { @Override public void run() {
             if (t != token) return;
@@ -214,7 +210,7 @@ public final class Radio extends Service {
                 if (got == null) {
                     Rec.add((i + 1) + "번을 열지 못함: " + no);
                     if (++fails > 6) { end("여러 순서를 잇달아 열지 못함"); return; }
-                    if (i + 1 >= plan.items.size()) { if (now || cur == null || cur.done) end("끝"); else dry = true; return; }
+                    if (i + 1 >= plan.items.size()) { if (beyond(now)) return; if (now || cur == null || cur.done) end("끝"); else dry = true; return; }
                     load(i + 1, now);
                     return;
                 }
@@ -223,6 +219,14 @@ public final class Radio extends Service {
                 else { free(nxt); nxt = got; if (cur.done && playing) follow(); }
             } });
         } });
+    }
+
+    /** Now에서 붙여 둔 곡의 끝을 넘었다(마지막 곡으로 바로 옮겼을 때). 더 붙인 뒤 이어서 불러온다 */
+    private boolean beyond(boolean now) {
+        if (plan.scene == null) return false;
+        dry = true; dryNow = now;
+        more();
+        return true;
     }
 
     /** 앞 순서가 다 끝난 뒤 다음으로. 이야기 뒤의 곡이면 말이 끝난 때부터 세어 쉬었다가 */
@@ -248,7 +252,7 @@ public final class Radio extends Service {
         h.removeCallbacks(rested);
         if (i >= plan.items.size()) { end("끝"); return; }
         if (nxt != null && nxt.i == i) { Deck d = nxt; nxt = null; start(d, cross); return; }
-        token++;
+        token++; dry = dryNow = false;
         h.removeCallbacks(tick);
         free(nxt); nxt = null; free(tail); tail = null; free(cur); cur = null;
         at = i; loading = true; playing = false;
@@ -260,7 +264,7 @@ public final class Radio extends Service {
         free(tail); tail = null;
         if (cross && cur != null && !cur.done) tail = cur; else free(cur);
         cur = d; at = d.i; loading = false; playing = true; counted = false; pausedAt = 0;
-        dry = false;
+        dry = dryNow = false;
         if (seekAt == at) try { if (seekMs < d.mp.getDuration() - 3000) d.mp.seekTo(seekMs); } catch (IllegalStateException ignored) { }
         seekAt = -1;
         volume();
@@ -305,18 +309,25 @@ public final class Radio extends Service {
         final Plan p = plan;
         if (p == null || p.scene == null || studyingNow) return;
         final boolean sky = p.scene.equals("weather");
-        if (!sky && p.items.size() - 1 - at >= 6) return;
+        if (!sky && !dry && p.items.size() - 1 - at >= 6) return;
         studyingNow = true;
         fetcher.execute(new Runnable() { @Override public void run() {
             if (sky) Weather.refresh(Radio.this);
             Library.songs(Radio.this);
             h.post(new Runnable() { @Override public void run() {
                 studyingNow = false;
-                if (p != plan || gone) return;
+                if (gone) return;
+                if (p != plan) { more(); return; }                      // 그 사이 새로 짠 순서
                 boolean turned = sky && Weather.sky != null && !Weather.sky.equals(p.sky);
-                if (turned) while (p.items.size() > at + 2) p.items.remove(p.items.size() - 1);
+                if (turned) while (p.items.size() > Math.max(at + 2, nxt == null ? 0 : nxt.i + 1)) p.items.remove(p.items.size() - 1);
                 if (turned && !p.items.isEmpty()) p.songs = p.items.get(p.items.size() - 1).no;
-                if (p.items.size() - 1 - at < 6) Station.more(Radio.this, p, 10);
+                int n = p.items.size();
+                if (dry || n - 1 - at < 6) Station.more(Radio.this, p, 10);
+                if (dry) {
+                    boolean first = dryNow;
+                    if (p.items.size() > n) { dry = dryNow = false; load(n, first); }
+                    else if (first || cur == null || cur.done && playing) { end("끝"); return; }
+                }
                 if (ui != null) ui.changed();
             } });
         } });
@@ -324,15 +335,22 @@ public final class Radio extends Service {
 
     private void mark(final Song s) { final String c = ch; fetcher.execute(new Runnable() { @Override public void run() { Library.markPlayed(Radio.this, s, c); } }); }
 
+    /** Now의 Easy(옛 이름 Sleep, 열쇠는 sleep)는 타이머를 켰을 때만, 남은 시간에 맞춰 40%까지 천천히 작아진다 */
+    private float gain(Plan.Item x) {
+        if (plan.scene == null || x.kind != Plan.SONG || !x.slow) return Plan.gain(x);
+        float g = Plan.gain(x) / Plan.fall(x);
+        return sleepMin > 0 && sleepAt > 0 ? g * (0.4f + 0.6f * Math.max(0, Math.min(1, (sleepAt - android.os.SystemClock.elapsedRealtime()) / (sleepMin * 60000f)))) : g;
+    }
+
     private void volume() {
         if (cur == null || plan == null) return;
         Plan.Item x = plan.items.get(cur.i);
-        float v = Plan.gain(x) * (ducked ? 0.3f : 1);
+        float v = gain(x) * (ducked ? 0.3f : 1);
         if (x.kind == Plan.SONG && tail != null && cur.fade == 0 && plan.items.get(tail.i).kind == Plan.TALK) v *= 0.3f;
         if (cur.fade > 0) v *= Math.min(1, pos() / (float) cur.fade);
         if (sleepAt > 0) v *= Math.max(0, Math.min(1, (sleepAt - android.os.SystemClock.elapsedRealtime()) / 30000f));
         if (x.last) { double d = dur() / 1000.0, f = Math.min(25, d * 0.4), left = d - pos() / 1000.0; if (d > 0 && left < f) v *= Math.max(0, left / f); }
-        try { cur.mp.setVolume(v, v); if (tail != null) { float w = Plan.gain(plan.items.get(tail.i)) * (ducked ? 0.3f : 1); tail.mp.setVolume(w, w); } } catch (IllegalStateException ignored) { }
+        try { cur.mp.setVolume(v, v); if (tail != null) { float w = gain(plan.items.get(tail.i)) * (ducked ? 0.3f : 1); tail.mp.setVolume(w, w); } } catch (IllegalStateException ignored) { }
     }
 
     private void finished(Deck d) {
@@ -340,7 +358,7 @@ public final class Radio extends Service {
         if (d == tail) { free(tail); tail = null; volume(); return; }
         if (d != cur || !playing) return;
         if (nxt != null) follow();
-        else if (dry || at + 1 >= plan.items.size()) end("끝");
+        else if ((dry || at + 1 >= plan.items.size()) && !(plan.scene != null && studyingNow)) end("끝");
         else { loading = true; say("다음 순서를 불러오고 있어요"); Rec.add("다음 순서를 기다림"); }     // load()가 끝나면 이어 튼다
     }
 

@@ -206,7 +206,9 @@ final class Plan {
     static float gain(Item x) {
         if (x.kind != SONG) return 1;
         double g = Math.max(0.2, Math.min(1, Math.pow(10, (-21 - x.song.rms) / 20)));
-        if (x.slow) g *= Math.max(0.4, 1 - 0.12 * x.step);
-        return (float) g;
+        return (float) g * fall(x);
     }
+
+    /** 느린 곡이 이어질수록 작아지는 정도 */
+    static float fall(Item x) { return x.slow ? (float) Math.max(0.4, 1 - 0.12 * x.step) : 1; }
 }
