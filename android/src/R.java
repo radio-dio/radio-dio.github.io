@@ -17,14 +17,33 @@ public final class R {
         public static final int ic_prev=0x7f020003;
         public static final int ic_radio=0x7f020004;
         public static final int icon=0x7f020005;
+        public static final int widget_body=0x7f020006;
+        public static final int widget_shot=0x7f020007;
+        public static final int widget_tap=0x7f020008;
+    }
+    public static final class id {
+        public static final int body=0x7f070000;
+        public static final int drive=0x7f070003;
+        public static final int face=0x7f070001;
+        public static final int night=0x7f070002;
+        public static final int now=0x7f070005;
+        public static final int open=0x7f070006;
+        public static final int play=0x7f070007;
+        public static final int space=0x7f070004;
+    }
+    public static final class layout {
+        public static final int widget=0x7f030000;
     }
     public static final class raw {
-        public static final int drive_close=0x7f030000;
-        public static final int drive_open=0x7f030001;
-        public static final int night_close=0x7f030002;
-        public static final int night_open=0x7f030003;
+        public static final int drive_close=0x7f050000;
+        public static final int drive_open=0x7f050001;
+        public static final int night_close=0x7f050002;
+        public static final int night_open=0x7f050003;
     }
     public static final class string {
-        public static final int app_name=0x7f040000;
+        public static final int app_name=0x7f060000;
+    }
+    public static final class xml {
+        public static final int widget=0x7f040000;
     }
 }

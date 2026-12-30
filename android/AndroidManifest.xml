@@ -20,6 +20,10 @@
                 <data android:mimeType="text/plain"/>
             </intent-filter>
         </activity>
+        <receiver android:name=".Widget" android:exported="false" android:label="@string/app_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget"/>
+        </receiver>
         <!-- android:priority 는 빌드 뒤 foregroundServiceType=mediaPlayback(2) 으로 바뀐다 (pack.py) -->
         <service android:name=".Radio" android:exported="false" android:priority="2"/>
     </application>

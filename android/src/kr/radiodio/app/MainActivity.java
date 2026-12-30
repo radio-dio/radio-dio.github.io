@@ -75,6 +75,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
         if (Intent.ACTION_SEND.equals(i.getAction())) { Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM); i.setAction(null); if (u != null) receive(u); return; }
         String c = i.getStringExtra("ch");
         if (c == null) return;
+        if (i.getBooleanExtra("turn", false) && Radio.me != null && !c.equals(Radio.me.ch)) Radio.me.end("채널 바꿈");     // 위젯의 채널은 앱 안의 채널 단추와 같다
         if (!c.equals(ch)) { ch = c; startAt = -1; Station.prefs(this).edit().putString("ch", c).apply(); build(); }
         i.removeExtra("ch");
     }
@@ -631,6 +632,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
     }
 
     @Override public void changed() {
+        Widget.draw(this, false);
         if (!front || dial == null) return;
         if (!Radio.trouble.isEmpty()) { String t = Radio.trouble; Radio.trouble = ""; tell(t); return; }
         if (counts != null) counts.setText(countText());

@@ -46,6 +46,10 @@ public class S{ static int n; static void ok(boolean b,String s){if(!b){for(Stri
   r.skip(1);run(1000);ok(r.at==2&&r.playing,"다음");r.back();run(1000);ok(r.at==1,"이전 "+r.at);run(8000);r.back();run(500);ok(r.at==1&&r.pos()<1000,"처음부터");
   r.go(5,false);r.go(8,false);r.go(3,false);run(2000);int c=0;for(MediaPlayer m:MediaPlayer.live)if(m.on())c++;ok(r.at==3&&c==1&&r.playing,"잇달아 옮기기 "+r.at+" "+c);
   Context.am.l.onAudioFocusChange(-1);run(500);ok(!r.playing,"다른 앱이 가져감");ok(android.app.AlarmManager.at==Handler.now-500+3600000||android.app.AlarmManager.at>Handler.now+3500000,"닫을 때를 맞춤");r.onStartCommand(new Intent(Radio.IDLE),0,3);ok(r.stopped,"한 시간 멈추면 닫음");r.onDestroy();ok(MediaPlayer.live.isEmpty(),"정리");
+  // 위젯의 다이얼: 방송이 없으면 시작, 준비하는 동안은 그대로, 그다음부터 멈춤·이어 듣기
+  fresh();Station.r=show("night","2026-12-26",1,60);Widget.drawn=0;Radio.trouble="옛 안내";r.onStartCommand(new Intent(Radio.TAP),0,1);ok(r.loading&&Radio.trouble.isEmpty(),"위젯에서 시작");int tk=Widget.drawn;r.onStartCommand(new Intent(Radio.TAP),0,2);ok(r.loading&&!r.stopped,"준비하는 동안 또 눌러도 그대로");
+  run(20000);ok(r.playing&&r.at<=1&&tk>0&&Widget.drawn>tk,"위젯에서 재생 "+r.at);int tp=r.at;r.onStartCommand(new Intent(Radio.TAP),0,3);run(3000);ok(!r.playing&&!MediaPlayer.any(),"위젯에서 멈춤");r.onStartCommand(new Intent(Radio.TAP),0,4);run(1000);ok(r.playing&&r.at==tp,"위젯에서 다시");
+  r.pause("단추");r.onStartCommand(new Intent(Radio.IDLE),0,5);ok(r.stopped,"닫음");r.onDestroy();fresh();Station.fail=9;r.onStartCommand(new Intent(Radio.TAP),0,1);run(120000);ok(r.stopped&&Radio.trouble.contains("인터넷"),"위젯에서 시작하지 못하면 까닭");Station.fail=0;r.onDestroy();
   // 앱을 완전히 닫았다가 이어 듣기: 채널마다 몇 군데에서 죽이고, 남긴 글만으로 되살린다
   for(String[] k:new String[][]{{"night","2026-12-26"},{"drive","2026-12-27"},{"now",""}})for(int mins:new int[]{1,7,23,44}){Station.Ready q;
    if(k[0]=="now"){q=new Station.Ready();q.show=new Show();q.show.ch="now";q.show.date="2026-12-26";q.show.corner="Now";q.plan=new Plan();q.plan.scene="walk";Station.more(null,q.plan,14);}else q=show(k[0],k[1],1,60);

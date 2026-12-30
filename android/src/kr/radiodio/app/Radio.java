@@ -22,7 +22,7 @@ import java.util.concurrent.Executors;
 
 /** 방송을 트는 서비스. 화면이 꺼지거나 앱을 닫아도 이어진다 */
 public final class Radio extends Service {
-    static final String PLAY = "play", TOGGLE = "toggle", NEXT = "next", PREV = "prev", IDLE = "idle";
+    static final String PLAY = "play", TOGGLE = "toggle", NEXT = "next", PREV = "prev", IDLE = "idle", TAP = "tap";
 
     interface Ui { void changed(); }
 
@@ -96,8 +96,9 @@ public final class Radio extends Service {
         if (IDLE.equals(a)) { idle(); return START_NOT_STICKY; }
         if (PLAY.equals(a)) begin(i.getStringExtra("ch"), i.getIntExtra("at", -1));
         else if (loading) { }
+        else if (plan == null && TAP.equals(a)) { Rec.add("위젯에서 재생"); begin(Station.channel(this), -1); }
         else if (plan == null) end("남은 방송 없음");
-        else if (TOGGLE.equals(a)) { if (playing) pause("단추"); else resume(); }
+        else if (TOGGLE.equals(a) || TAP.equals(a)) { if (playing) pause("단추"); else resume(); }
         else if (NEXT.equals(a)) skip(1);
         else if (PREV.equals(a)) back();
         return START_NOT_STICKY;
@@ -121,7 +122,7 @@ public final class Radio extends Service {
         free(cur); free(nxt); free(tail);
         cur = nxt = tail = null;
         plan = null; show = null; at = -1; playing = false; fails = 0;
-        loading = true;
+        loading = true; trouble = "";
         lock.acquire(150 * 60000L);
         say("방송을 준비하고 있어요");
     }
@@ -452,6 +453,7 @@ public final class Radio extends Service {
         stopForeground(true);
         stopSelf();
         if (me == this) me = null;
+        Widget.draw(this, false);
         if (ui != null) ui.changed();
     }
 
@@ -464,6 +466,7 @@ public final class Radio extends Service {
         session.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
             .setState(playing ? PlaybackState.STATE_PLAYING : loading ? PlaybackState.STATE_BUFFERING : PlaybackState.STATE_PAUSED, PlaybackState.PLAYBACK_POSITION_UNKNOWN, playing ? 1 : 0).build());
         ((android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(Notes.AIR, note());
+        Widget.draw(this, false);
         if (ui != null) ui.changed();
     }
 
@@ -485,6 +488,7 @@ public final class Radio extends Service {
         session.release();
         if (lock.isHeld()) lock.release();
         loader.shutdownNow(); fetcher.shutdownNow();
+        Widget.draw(this, false);
         if (ui != null) ui.changed();
     }
 }

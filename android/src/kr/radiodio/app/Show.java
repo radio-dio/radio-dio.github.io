@@ -52,6 +52,14 @@ final class Show {
         return best == null ? first : best;
     }
 
+    /** 앱을 열지 않고 위젯에 보일 가장 새 회. {코너, 제목} */
+    static String[] newest(String index, String ch, String today) throws JSONException {
+        JSONArray a = new JSONArray(index);
+        String d = pick(index, ch, today, null);
+        for (int i = 0; i < a.length(); i++) { JSONObject o = a.getJSONObject(i); if (o.getString("date").equals(d)) return new String[]{o.optString("corner"), o.optString("title")}; }
+        return null;
+    }
+
     private static final String[] NIGHT = {"Hello, Human", "Meet Cute", "Light-years", "Departures", "Most Wanted", "One Question", "To Be Continued"},
         DRIVE = {"Gods & Mortals", "Courtly Love", "Victorian", "Belle Époque", "On the Road", "Flower Power", "Modern Boys & Girls"};
     static final int STACK = 3;

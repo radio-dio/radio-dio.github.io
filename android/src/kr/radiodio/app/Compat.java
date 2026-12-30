@@ -2,6 +2,7 @@ package kr.radiodio.app;
 
 import android.app.Notification;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
@@ -13,6 +14,12 @@ final class Compat {
         try { Context.class.getMethod("startForegroundService", Intent.class).invoke(c, i); }
         catch (java.lang.reflect.InvocationTargetException e) { throw new RuntimeException(String.valueOf(e.getCause())); }
         catch (ReflectiveOperationException e) { throw new RuntimeException(e); }
+    }
+
+    /** 위젯에서 앱을 열지 않고 방송을 틀 때 */
+    static PendingIntent service(Context c, int code, Intent i) {
+        try { return (PendingIntent) PendingIntent.class.getMethod("getForegroundService", Context.class, int.class, Intent.class, int.class).invoke(null, c, code, i, PendingIntent.FLAG_UPDATE_CURRENT | 0x04000000); }
+        catch (ReflectiveOperationException e) { return PendingIntent.getService(c, code, i, PendingIntent.FLAG_UPDATE_CURRENT | 0x04000000); }
     }
 
     static void foreground(Service s, int id, Notification n) {

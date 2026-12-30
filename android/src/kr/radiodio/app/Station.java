@@ -101,6 +101,7 @@ final class Station {
         if (!restore(c, ch, r, s)) r.plan = plan(c, r.show);
         else renew(c, r, -1);
         synchronized (Station.class) { ready.put(ch, r); }
+        note(c, ch, r.show.corner, r.show.title);
         return r;
     }
 
@@ -120,12 +121,70 @@ final class Station {
         return q;
     }
 
-    private static Ready space(Context c, Spot spot) throws Exception {
+    private static List<Space.Entry> essays() throws Exception {
         String json = Net.text(Space.SITE + "essays.json");
         if (json == null) throw new Exception("낭독 목록 없음");
         String who = null;
         try { who = Net.text(Space.SITE + "authors.json"); } catch (Exception e) { Rec.add("작가론 목록 없음: " + e.getMessage()); }
-        List<Space.Entry> all = Space.index(json, who);
+        return Space.index(json, who);
+    }
+
+    /** 아직 낭독이 없는 글은 null */
+    private static Show.Talk talk(Space.Entry e) throws Exception {
+        Show.Talk t;
+        synchronized (essays) { t = essays.get(e.id); }
+        if (t == null) { String x = Net.text(Space.SITE + e.path()); t = x == null ? null : Space.talk(e, x); if (t != null) synchronized (essays) { essays.put(e.id, t); } }
+        return t;
+    }
+
+    /* ---------- 홈 화면 위젯 ---------- */
+    private static void note(Context c, String ch, String corner, String title) { prefs(c).edit().putString("card_" + ch, corner + "\n" + title).apply(); }
+
+    /** 앱을 열지 않은 동안 위젯에 보일 새 회. 인터넷을 쓴다(뒤에서 부를 것). 듣던 것이 있으면 그것을 그대로 둔다 */
+    static void glance(Context c) throws Exception {
+        String ch = channel(c);
+        if (Radio.me != null || ch.equals("now") || spot(c, ch) != null || want.get(ch) != null) return;
+        if (ch.equals("space")) {
+            int n = 0;
+            for (Space.Entry e : Space.order(essays(), heard(c), null)) { if (talk(e) != null) { note(c, ch, e.stop, e.title); return; } if (++n == 6) return; }
+            return;
+        }
+        String index = Net.text(Show.indexUrl(ch));
+        if (index == null) return;
+        String[] e = Show.newest(index, ch, day(System.currentTimeMillis() - 5 * 3600000L));
+        if (e != null) note(c, ch, e[0], e[1]);
+    }
+
+    /** 위젯에 보일 지금 상태 */
+    static Face.Card card(Context c) {
+        Face.Card k = new Face.Card();
+        Radio r = Radio.me;
+        k.ch = r != null ? r.ch : channel(c);
+        k.skin = prefs(c).getInt("skin_" + k.ch, Skin.first(k.ch));
+        Ready p = peek(k.ch);
+        k.plan = r != null && r.plan != null ? r.plan : p == null ? null : p.plan;
+        if (r != null) {
+            k.air = r.playing; k.at = r.plan == null ? -1 : r.at;
+            Plan.Item x = r.plan == null || r.at < 0 || r.at >= r.plan.items.size() ? null : r.plan.items.get(r.at);
+            if (x != null && x.kind == Plan.SIG && x.open && r.plan.items.size() > 1) x = r.plan.items.get(1);
+            if (x == null) { k.title = r.state.isEmpty() ? "RADIODIO" : r.state; return k; }
+            k.title = x.label();
+            k.sub = x.kind == Plan.SONG ? x.song.artist : r.show == null ? "" : !k.ch.equals("space") ? r.show.corner : x.talk != null && x.talk.key.equals(r.show.date) ? r.show.title : "";
+            if (k.sub.equals(k.title)) k.sub = "";
+            return k;
+        }
+        k.at = p == null ? -1 : Math.max(0, p.resume);
+        if (k.ch.equals("now")) k.title = Now.name(scene(c));
+        else {
+            String[] s = prefs(c).getString("card_" + k.ch, "").split("\n", 2);
+            k.title = s.length > 1 && !s[1].isEmpty() ? s[1] : "RADIODIO"; k.sub = s.length > 1 ? s[0] : "";
+        }
+        if (!Radio.trouble.isEmpty()) k.sub = Radio.trouble;
+        return k;
+    }
+
+    private static Ready space(Context c, Spot spot) throws Exception {
+        List<Space.Entry> all = essays();
         Ready q = new Ready();
         q.at = System.currentTimeMillis();
         q.show = new Show(); q.show.ch = "space";
@@ -136,9 +195,7 @@ final class Station {
             if (!o.isEmpty()) line = o;
         }
         for (Space.Entry e : line) {
-            Show.Talk t;
-            synchronized (essays) { t = essays.get(e.id); }
-            if (t == null) { String x = Net.text(Space.SITE + e.path()); t = x == null ? null : Space.talk(e, x); if (t != null) synchronized (essays) { essays.put(e.id, t); } }
+            Show.Talk t = talk(e);
             if (t == null) continue;
             if (q.show.talks.isEmpty()) { q.show.date = e.id; q.show.corner = e.stop; q.show.title = e.title; }
             q.show.talks.add(t);
