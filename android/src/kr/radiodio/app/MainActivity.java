@@ -585,15 +585,19 @@ public final class MainActivity extends Activity implements Radio.Ui {
         } };
     }
 
-    /** 타이틀 일곱. 누르면 그 아래 쌓인 회가 펼쳐지고, 다시 누르면 접힌다 */
+    /** 지난 회. Night·Drive는 날짜순으로 한 줄씩(최신부터), Lit은 묶음을 누르면 펼쳐지고 다시 누르면 접힌다 */
     private void shows(Station.Ready r) {
         boolean lit = ch.equals("space");
         title(lit ? "Essays" : "Shows", 8);
-        Map<String, Long> heard = lit ? Station.heard(this) : null;
-        for (final Map.Entry<String, List<String[]>> g : (lit ? Space.stack(r.past) : Show.stack(r.past, ch)).entrySet()) {
+        if (!lit) {
+            for (String[] e : r.past) line(inside, e[2], "", e[0].substring(5).replace('-', '.'), e[0].equals(r.show.date), true, turn(e[0]));
+            return;
+        }
+        Map<String, Long> heard = Station.heard(this);
+        for (final Map.Entry<String, List<String[]>> g : Space.stack(r.past).entrySet()) {
             final int n = g.getValue().size();
-            boolean here = !lit && g.getKey().equals(r.show.corner);
-            if (lit) for (String[] e : g.getValue()) if (e[0].equals(r.show.date)) here = true;
+            boolean here = false;
+            for (String[] e : g.getValue()) if (e[0].equals(r.show.date)) here = true;
             final LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setPadding(dp(14), 0, 0, dp(10)); box.setVisibility(View.GONE);
             final TextView[] mark = new TextView[1];
             mark[0] = line(inside, g.getKey(), "", n == 0 ? "–" : n + "  ▾", n > 0 && here, false, new Runnable() { @Override public void run() {
@@ -603,7 +607,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
                 Buzz.tick(MainActivity.this);
             } });
             if (n == 0) ((View) mark[0].getParent()).setAlpha(0.45f);
-            for (String[] e : g.getValue()) line(box, e[2], "", (lit ? e[3] : e[0]).substring(5).replace('-', '.') + (lit && heard.containsKey(e[0]) ? " ✓" : ""), e[0].equals(r.show.date), true, turn(e[0]));
+            for (String[] e : g.getValue()) line(box, e[2], "", e[3].substring(5).replace('-', '.') + (heard.containsKey(e[0]) ? " ✓" : ""), e[0].equals(r.show.date), true, turn(e[0]));
             inside.addView(box, lp(-1, -2, 0, 0));
         }
     }

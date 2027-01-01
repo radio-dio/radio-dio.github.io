@@ -819,28 +819,25 @@ function renderSummary() {
     : m < want - 5 ? (info.capped ? `이 회는 이야기가 적어 약 ${m}분이에요.` : `곡이 모자라 약 ${m}분이에요.`)
     : '';
 }
-/* 목록: 타이틀마다 쌓인 회를 접어 두고, 그 아래 지금 순서. 앱의 Show.stack·Space.stack과 같다 */
-const NIGHTS = ['Hello, Human', 'Meet Cute', 'Light-years', 'Departures', 'Most Wanted', 'One Question', 'To Be Continued'],
-  DRIVES = ['Gods & Mortals', 'Courtly Love', 'Victorian', 'Belle Époque', 'On the Road', 'Flower Power', 'Modern Boys & Girls'];
+/* 목록: Night·Drive는 지난 회를 날짜순으로 한 줄씩(작가 결정 2027-01-01, 코너로 나누지 않는다), Lit은 묶음마다 접어 둔다. 그 아래 지금 순서. 앱의 shows()와 같다 */
 const dayBack = n => new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Seoul'}).format(new Date(Date.now() - n * 86400e3));
-function stack() {                                   // [타이틀, [{id, name, right, on}]]
+function stack() {                                   // [묶음 이름(없으면 빈 글), [{id, name, right, on}]]
   if (CH === 'now' || !INDEX.length) return [];
   const md = d => d.slice(5).replace('-', '.');
   if (CH === 'space') {
     const out = new Map(); INDEX.forEach(e => { if (!out.has(e.pile)) out.set(e.pile, []); out.get(e.pile).push({id: e.id, name: e.corner, right: md(e.date) + (heard[e.id] ? ' ✓' : ''), on: !!EP && e.id === EP.date}); });
     return [...out];
   }
-  // 목소리를 21일 남기므로 스무 날 안의 회만, 타이틀마다 셋까지. Night는 오늘 회까지
+  // 목소리를 21일 남기므로 스무 날 안의 회만. 최신부터. Night는 오늘 회까지
   const since = [dayBack(20), '2026-12-23'].sort()[1], till = CH === 'drive' ? '9' : new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Seoul'}).format(new Date(Date.now() - 5 * 3600e3));
-  const past = INDEX.filter(e => e.date >= since && e.date <= till), names = (CH === 'drive' ? DRIVES : NIGHTS).slice();
-  past.forEach(e => { if (!names.includes(e.corner)) names.push(e.corner); });
-  if (past.length) names.push(...names.splice(0, names.indexOf(past[0].corner)));      // 가장 새 회의 타이틀이 맨 위
-  return names.map(n => [n, past.filter(e => e.corner === n).slice(0, 3).map(e => ({id: e.date, name: e.title, right: md(e.date), on: !!EP && e.date === EP.date}))]);
+  const past = INDEX.filter(e => e.date >= since && e.date <= till).sort((a, b) => a.date < b.date ? 1 : -1);
+  return past.length ? [['', past.map(e => ({id: e.date, name: e.title, right: md(e.date), on: !!EP && e.date === EP.date}))]] : [];
 }
 const row = (cls, attr, name, under, right) => `<button class="line ${cls}" ${attr}><span>${esc(name)}${under ? `<small>${esc(under)}</small>` : ''}</span><em>${esc(right)}</em></button>`;
 function renderList() {
   const s = stack();
   $('past').innerHTML = !s.length ? '' : `<h3>${CH === 'space' ? 'Essays' : 'Shows'}</h3>` + s.map(([name, list]) => {
+    if (!name) return list.map(e => row(e.on ? 'here' : '', `data-id="${esc(e.id)}"`, e.name, '', e.right)).join('');
     const open = piles.has(name);
     return row(`head${list.some(e => e.on) ? ' here' : ''}${list.length ? '' : ' none'}`, `data-pile="${esc(name)}" aria-expanded="${open}"`, name, '', list.length ? `${list.length}  ${open ? '▴' : '▾'}` : '–')
       + (open ? `<div class="pile">${list.map(e => row(e.on ? 'here' : '', `data-id="${esc(e.id)}"`, e.name, '', e.right)).join('')}</div>` : '');

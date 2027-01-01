@@ -26,7 +26,11 @@ STYLES = {
     'drive': 'A warm Korean storyteller reading a short story aloud to someone driving on a long road. '
              'Clear, relaxed and lively female voice at a natural pace, with gentle pauses between paragraphs. Vivid but never theatrical or announcer-like.',
 }
-KEEP = 21                    # 며칠 치를 남길지. 앱의 List가 타이틀 일곱에 3회씩 보인다(하루 21MB쯤, 다 차면 450MB쯤)
+# 2027년 1월 4일부터 Drive는 창작 이야기가 아니라 영화·미술·음악 등을 읽는 글이다(The Literary Morning과 같은 원고)
+DRIVE_ESSAY = ('A thoughtful Korean radio host talking to one listener on a morning drive about a film, a painting, a match or an event. '
+               'Clear, bright and relaxed female voice at a natural pace, curious and warm, with a short breath between sentences and longer pauses between paragraphs. '
+               'Never theatrical or announcer-like.')
+KEEP = 21                    # 며칠 치를 남길지. 앱의 List가 스무 날 안의 회를 보인다(하루 21MB쯤, 다 차면 450MB쯤)
 FRESH = 2                    # 며칠 안의 회만 만든다(지난 회에 한도를 쓰지 않게)
 BITRATE = '48k'
 KST = datetime.timezone(datetime.timedelta(hours=9))
@@ -52,8 +56,12 @@ def u16(s):                  # 자바스크립트의 문자열 길이
     return len(s.encode('utf-16-le')) // 2
 
 
-def print_of(ch, text):
-    return hashlib.sha1(f'{VOICE}|{STYLES[ch]}\n{text}'.encode()).hexdigest()[:10]
+def style_of(ch, date):
+    return DRIVE_ESSAY if ch == 'drive' and date >= '2027-01-04' else STYLES[ch]
+
+
+def print_of(ch, text, date):
+    return hashlib.sha1(f'{VOICE}|{style_of(ch, date)}\n{text}'.encode()).hexdigest()[:10]
 
 
 def seconds(path):
@@ -131,13 +139,13 @@ class Gemini:
                 continue
             raise Bad(f'{code}: {msg}')
 
-    def make(self, ch, text, out):
+    def make(self, ch, text, out, date):
         """mp3를 만들고 쓴 모델을 돌려준다. 잘린 소리는 한 번 더 만든다."""
         bad = 0
         for model in MODELS:
             while model not in self.spent:
                 try:
-                    data = self.say(model, text, STYLES[ch])
+                    data = self.say(model, text, style_of(ch, date))
                     with tempfile.TemporaryDirectory() as tmp:
                         w = f'{tmp}/a.wav'
                         open(w, 'wb').write(data)
@@ -219,9 +227,9 @@ def main():
         for u in units(ep['talks']):
             t = u[-1]
             text = '\n\n'.join(text_of(x) for x in u)
-            name = f"{date}-{t['key']}-{print_of(ch, text)}.mp3"
+            name = f"{date}-{t['key']}-{print_of(ch, text, date)}.mp3"
             path = f'{OUT}/{ch}/{name}'
-            halves = [f"{date}-{x['key']}-{print_of(ch, text)}-{n}.mp3" for n, x in enumerate(u, 1)] if len(u) == 2 else []
+            halves = [f"{date}-{x['key']}-{print_of(ch, text, date)}-{n}.mp3" for n, x in enumerate(u, 1)] if len(u) == 2 else []
 
             def cut():       # 붙은 소리를 나눠 목록에 넣는다
                 a, b = (f'{OUT}/{ch}/{h}' for h in halves)
@@ -248,7 +256,7 @@ def main():
                 continue
             print(f"{ch} {date} {t['key']} ({len(text)}자)", flush=True)
             try:
-                model = g.make(ch, text, path)
+                model = g.make(ch, text, path, date)
                 new[t['key']] = {'file': name, 'seconds': round(seconds(path), 1), 'chars': u16(text), 'model': model}
                 if halves:
                     cut()

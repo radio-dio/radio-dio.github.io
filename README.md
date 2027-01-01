@@ -1,6 +1,6 @@
 # RADIODIO
 
-잠들기 전(Night)과 운전할 때(Drive) 듣는 개인 라디오. Lit은 The Literary Morning의 「공간으로 읽는 소설」과 「이 작가가 궁금하다」 낭독, Now는 음악만.
+잠들기 전(Night)과 운전할 때(Drive) 듣는 개인 라디오. Lit은 The Literary Morning의 「공간으로 읽는 소설」과 「이 작가가 궁금하다」 낭독, Now는 음악만. 2027년 1월 4일부터 Night(소설)와 Drive(영화·미술·음악·스포츠 등)는 평일에 나가고, The Literary Morning에 같은 날 실리는 글과 원고가 같다.
 
 - 화면: index.html (tempo.js, clip.js), 생김새는 look.js. 안드로이드 앱(android/)의 화면을 그대로 옮긴 것이라 앱의 그림을 바꾸면 look.js도 같이 바꾼다
 - 열리는 모습: 폰과 좁은 창은 바로 라디오, PC의 넓은 탭은 폰 모양 새 창(?win=1)을 띄우는 문, 설치한 앱은 폰 크기 창

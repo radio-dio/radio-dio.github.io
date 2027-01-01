@@ -60,21 +60,6 @@ final class Show {
         return null;
     }
 
-    private static final String[] NIGHT = {"Hello, Human", "Meet Cute", "Light-years", "Departures", "Most Wanted", "One Question", "To Be Continued"},
-        DRIVE = {"Gods & Mortals", "Courtly Love", "Victorian", "Belle Époque", "On the Road", "Flower Power", "Modern Boys & Girls"};
-    static final int STACK = 3;
-
-    /** 타이틀마다 그동안의 회(최신부터 셋까지. 목소리를 21일 남기므로). 가장 새 회의 타이틀이 맨 위, 그 아래는 도는 차례대로 */
-    static java.util.LinkedHashMap<String, List<String[]>> stack(List<String[]> past, String ch) {
-        List<String> names = new ArrayList<String>(java.util.Arrays.asList(ch.equals("drive") ? DRIVE : NIGHT));
-        for (String[] e : past) if (!names.contains(e[1])) names.add(e[1]);
-        if (!past.isEmpty()) java.util.Collections.rotate(names, -names.indexOf(past.get(0)[1]));
-        java.util.LinkedHashMap<String, List<String[]>> out = new java.util.LinkedHashMap<String, List<String[]>>();
-        for (String n : names) out.put(n, new ArrayList<String[]>());
-        for (String[] e : past) if (out.get(e[1]).size() < STACK) out.get(e[1]).add(e);
-        return out;
-    }
-
     /** 고를 수 있는 지난 회(목소리가 남아 있는 날까지. tools/voice.py의 KEEP). {날짜, 코너, 제목}, 최신부터 */
     static List<String[]> past(String index, String ch, String today, String since) throws JSONException {
         JSONArray a = new JSONArray(index);
