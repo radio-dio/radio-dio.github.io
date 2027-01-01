@@ -2,7 +2,7 @@
 
 작가의 개인 라디오 앱(https://radio-dio.github.io)의 대본을 쓰는 규칙. 매일 예약 작업이 이 파일을 읽고 따른다. (2026-12-22)
 
-> **2027년 1월 4일부터 편성이 바뀌었다(작가 결정 2027-01-01).** Night와 Drive는 평일에만, **둘 다 쓰는 날의 날짜로** 새 회가 나가고(Drive를 내일 날짜로 쓰던 규칙은 1월 3일 회까지), 창작 이야기 대신 The Literary Morning과 같은 원고를 읽는다: Night는 소설 한 편, Drive는 영화·미술·음악·스포츠·만화·애니메이션·사건사고 가운데 하나. 쓰는 법은 사이트 저장소(literarymorning/literarymorning.github.io)의 `tools/reading-guide.md`에 있고, 회 파일은 그곳의 `tools/reading_publish.py`가 만든다.
+> **2027년 1월 4일부터 편성이 바뀌었다(작가 결정 2027-01-01).** Night와 Drive는 평일에만, **둘 다 쓰는 날의 날짜로** 새 회가 나가고(Drive를 내일 날짜로 쓰던 규칙은 없어졌다. 1월 3일 회부터 쓰는 날의 날짜다), 창작 이야기 대신 The Literary Morning과 같은 원고를 읽는다: Night는 소설 한 편, Drive는 영화·미술·음악·스포츠·만화·애니메이션·사건사고 가운데 하나. 쓰는 법은 사이트 저장소(literarymorning/literarymorning.github.io)의 `tools/reading-guide.md`에 있고, 회 파일은 그곳의 `tools/reading_publish.py`가 만든다.
 > 이 문서는 1월 3일 회까지의 규칙이다. 그 뒤에도 쓰는 것은 「오늘의 말」(인사말과 닫는 말), 「파일」, 「목소리」뿐이다. 코너(Hello, Human이나 Gods & Mortals 등)와 가상 인물의 하루는 더 쓰지 않는다. 앱과 웹의 List도 코너로 나누지 않고 날짜순으로 보인다.
 
 ## 언제, 무엇을

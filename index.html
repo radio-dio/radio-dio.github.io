@@ -1711,7 +1711,7 @@ async function loadChannel(lead) {                   // lead: 예고 알림이 �
     }
   } catch (e) {}
   if (ch !== CH) return;
-  INDEX = list;          // Night와 Drive는 평일 오후에 그날 날짜로 올라온다(작가 결정 2027-01-01). 1월 3일까지의 Drive는 하루 앞선 날짜라 올라온 대로 보인다
+  INDEX = list;          // Night와 Drive는 평일 오후에 그날 날짜로 올라온다(작가 결정 2027-01-01). 1월 2일까지의 Drive는 하루 앞선 날짜라 올라온 대로 보인다
   if (!INDEX.length) INDEX = list;
   INDEX.sort((a, b) => b.date.localeCompare(a.date));
   const pick = (ch === 'drive' ? INDEX[0] : INDEX.find(e => e.date <= today)) || INDEX[INDEX.length - 1];

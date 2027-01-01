@@ -213,8 +213,8 @@ def main():
                 continue
             if (today - datetime.date.fromisoformat(date)).days < FRESH:
                 jobs.append((date, ch, ep))
-    # 최근에 쓴 회부터, Night 먼저. 2027년 1월 3일까지의 Drive는 하루 앞서 썼으므로 하루를 빼고 견준다(1월 4일부터는 둘 다 그날 날짜)
-    jobs.sort(key=lambda j: (datetime.date.fromisoformat(j[0]) - datetime.timedelta(days=j[1] == 'drive' and j[0] < '2027-01-04'), j[1] == 'night'), reverse=True)
+    # 최근에 쓴 회부터, Night 먼저. 2027년 1월 2일까지의 Drive는 하루 앞서 썼으므로 하루를 빼고 견준다(1월 3일부터는 둘 다 그날 날짜)
+    jobs.sort(key=lambda j: (datetime.date.fromisoformat(j[0]) - datetime.timedelta(days=j[1] == 'drive' and j[0] < '2027-01-03'), j[1] == 'night'), reverse=True)
     for date, ch, ep in jobs:
         os.makedirs(f'{OUT}/{ch}', exist_ok=True)
         mf = f'{OUT}/{ch}/{date}.json'
