@@ -27,7 +27,7 @@ STYLES = {
              'Clear, relaxed and lively female voice at a natural pace, with gentle pauses between paragraphs. Vivid but never theatrical or announcer-like.',
 }
 # 2027년 1월 4일부터 Drive는 창작 이야기가 아니라 영화·미술·음악 등을 읽는 글이다(The Literary Morning과 같은 원고)
-DRIVE_ESSAY = ('A thoughtful Korean radio host talking to one listener on a morning drive about a film, a painting, a match or an event. '
+DRIVE_ESSAY = ('A thoughtful Korean radio host talking to one listener on a drive about a film, a painting, a match or an event. '
                'Clear, bright and relaxed female voice at a natural pace, curious and warm, with a short breath between sentences and longer pauses between paragraphs. '
                'Never theatrical or announcer-like.')
 KEEP = 21                    # 며칠 치를 남길지. 앱의 List가 스무 날 안의 회를 보인다(하루 21MB쯤, 다 차면 450MB쯤)
@@ -213,8 +213,8 @@ def main():
                 continue
             if (today - datetime.date.fromisoformat(date)).days < FRESH:
                 jobs.append((date, ch, ep))
-    # 최근에 쓴 회부터, Night 먼저. Drive는 하루 앞서 쓰므로(내일 날짜) 하루를 빼고 견준다
-    jobs.sort(key=lambda j: (datetime.date.fromisoformat(j[0]) - datetime.timedelta(days=j[1] == 'drive'), j[1] == 'night'), reverse=True)
+    # 최근에 쓴 회부터, Night 먼저. 2027년 1월 3일까지의 Drive는 하루 앞서 썼으므로 하루를 빼고 견준다(1월 4일부터는 둘 다 그날 날짜)
+    jobs.sort(key=lambda j: (datetime.date.fromisoformat(j[0]) - datetime.timedelta(days=j[1] == 'drive' and j[0] < '2027-01-04'), j[1] == 'night'), reverse=True)
     for date, ch, ep in jobs:
         os.makedirs(f'{OUT}/{ch}', exist_ok=True)
         mf = f'{OUT}/{ch}/{date}.json'
