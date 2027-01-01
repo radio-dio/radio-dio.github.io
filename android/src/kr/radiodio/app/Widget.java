@@ -14,18 +14,34 @@ import android.os.Handler;
 import android.os.Looper;
 import android.widget.RemoteViews;
 
-/** 홈 화면 위젯(4×1). 채널을 누르면 앱이 그 채널로, 제목을 누르면 지금 채널로 열린다. 다이얼은 앱을 열지 않고 재생·멈춤 */
+/** 홈 화면 위젯(4×1). 채널을 누르면 위젯에서 채널만 바뀌고, 다이얼은 고른 채널을 듣던 자리부터 재생·멈춤. 앱은 제목을 눌러야만 열린다 */
 public final class Widget extends AppWidgetProvider {
+    private static final String PICK = "kr.radiodio.app.PICK";
     private static final int[] TABS = {R.id.night, R.id.drive, R.id.space, R.id.now};
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static String last;
     private static Typeface bold, body;
 
+    /** 채널을 누름. 앱은 열지 않는다 */
+    @Override public void onReceive(Context c, Intent i) {
+        if (!PICK.equals(i.getAction())) { super.onReceive(c, i); return; }
+        Context a = c.getApplicationContext();
+        Rec.init(a);
+        if (!Station.choose(a, i.getStringExtra("ch"))) return;
+        draw(a, false);
+        look(a);
+    }
+
     /** 한 시간마다, 그리고 홈 화면에 놓을 때 */
     @Override public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
-        final Context a = c.getApplicationContext();
+        Context a = c.getApplicationContext();
         Rec.init(a);
         draw(a, true);
+        look(a);
+    }
+
+    /** 지금 채널에 새 회가 있으면 그 제목으로 */
+    private void look(final Context a) {
         final PendingResult done = goAsync();
         final Thread look = new Thread() { @Override public void run() {
             try { Station.glance(a); } catch (Exception e) { Rec.add("위젯이 새 회를 못 봄: " + e.getMessage()); }
@@ -74,20 +90,24 @@ public final class Widget extends AppWidgetProvider {
         v.setInt(R.id.body, "setColorFilter", Skin.color(k.skin));
         v.setImageViewBitmap(R.id.face, b);
         for (int i = 0; i < 4; i++) {
-            v.setOnClickPendingIntent(TABS[i], open(c, 20 + i, Face.KEYS[i]));
-            v.setContentDescription(TABS[i], Face.NAMES[i] + " 열기");
+            v.setOnClickPendingIntent(TABS[i], pick(c, 20 + i, Face.KEYS[i]));
+            v.setContentDescription(TABS[i], Face.NAMES[i] + (Face.KEYS[i].equals(k.ch) ? ", 지금 채널" : " 고르기"));
         }
-        v.setOnClickPendingIntent(R.id.open, open(c, 24, null));
+        v.setOnClickPendingIntent(R.id.open, open(c, 24));
         v.setContentDescription(R.id.open, k.title + (k.sub.isEmpty() ? "" : ", " + k.sub) + ". 앱 열기");
         v.setOnClickPendingIntent(R.id.play, Compat.service(c, 25, new Intent(c, Radio.class).setAction(Radio.TAP)));
         v.setContentDescription(R.id.play, k.air ? "멈춤" : "재생");
         return v;
     }
 
-    /** ch가 null이면 앱이 마지막에 있던 채널 그대로 */
-    private static PendingIntent open(Context c, int code, String ch) {
+    private static PendingIntent pick(Context c, int code, String ch) {
+        Intent i = new Intent(c, Widget.class).setAction(PICK).putExtra("ch", ch).addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
+        return PendingIntent.getBroadcast(c, code, i, PendingIntent.FLAG_UPDATE_CURRENT | 0x04000000);
+    }
+
+    /** 앱은 위젯에서 고른 채널로 열린다(MainActivity.follow) */
+    private static PendingIntent open(Context c, int code) {
         Intent i = new Intent(c, MainActivity.class).setAction("widget").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        if (ch != null) i.putExtra("ch", ch).putExtra("turn", true);
         return PendingIntent.getActivity(c, code, i, PendingIntent.FLAG_UPDATE_CURRENT | 0x04000000);
     }
 }

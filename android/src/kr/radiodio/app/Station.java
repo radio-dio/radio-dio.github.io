@@ -37,6 +37,9 @@ final class Station {
 
     static synchronized Ready peek(String ch) { return ready.get(ch); }
 
+    /** 짜 둔 지 30분이 안 된 순서가 있나. 그보다 오래됐으면 그 사이 새 회가 올라왔거나 이어 들을 때가 지났을 수 있다 */
+    static boolean recent(String ch) { Ready r = peek(ch); return r != null && r.plan != null && !r.plan.items.isEmpty() && System.currentTimeMillis() - r.at < 30 * 60000L; }
+
     static boolean foreign(Context c) { return prefs(c).getBoolean("foreign", false); }
     static String scene(Context c) { return prefs(c).getString("scene", "walk"); }
 
@@ -138,6 +141,17 @@ final class Station {
     }
 
     /* ---------- 홈 화면 위젯 ---------- */
+    /** 위젯에서 채널을 고름. 앱 안의 채널 단추처럼, 다른 채널이 나오고 있었으면 듣던 자리를 남기고 닫는다. 그대로면 false */
+    static boolean choose(Context c, String ch) {
+        Radio r = Radio.me;
+        if (ch == null || ch.equals(channel(c)) && (r == null || ch.equals(r.ch))) return false;
+        prefs(c).edit().putString("ch", ch).apply();
+        Radio.trouble = "";
+        Rec.add("위젯에서 채널 " + ch);
+        if (r != null) r.end("채널 바꿈");
+        return true;
+    }
+
     private static void note(Context c, String ch, String corner, String title) { prefs(c).edit().putString("card_" + ch, corner + "\n" + title).apply(); }
 
     /** 앱을 열지 않은 동안 위젯에 보일 새 회. 인터넷을 쓴다(뒤에서 부를 것). 듣던 것이 있으면 그것을 그대로 둔다 */

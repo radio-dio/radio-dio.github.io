@@ -1,0 +1,48 @@
+package kr.radiodio.app; import android.os.*; import android.media.*; import android.content.*; import java.util.*;
+/** 위젯만으로 듣기. 채널·이어 듣기(Station, Spot)와 재생(Radio)은 앱의 것 그대로 */
+public class V{static int n;static Radio r;static final Context app=new Context();
+ static void ok(boolean b,String s){if(!b){for(String l:Rec.log.subList(Math.max(0,Rec.log.size()-25),Rec.log.size()))System.out.println(l);System.out.println("실패: "+s);System.exit(1);}n++;}
+ static void settle()throws Exception{for(int i=0;i<6;i++){Thread.sleep(8);while(Handler.step(Handler.now));}}
+ static int seen=-1,quick;
+ static void run(long ms)throws Exception{long end=Handler.now+ms;while(Handler.now<end&&r!=null&&!Radio.stopped){if(Rec.log.size()!=seen||r.loading||quick++<15){if(Rec.log.size()!=seen)quick=0;seen=Rec.log.size();settle();}long t=Math.min(end,Handler.now+100);while(Handler.step(t));Handler.now=Math.max(Handler.now,t);}}
+ /** 폰이 하는 일: 닫힌 서비스는 치우고, 없으면 새로 만든다 */
+ static void bury(){if(r!=null&&Radio.stopped){r.onDestroy();r=null;}}
+ static void send(String a){bury();if(r==null){r=new Radio();Radio.stopped=false;r.onCreate();}r.onStartCommand(new Intent(a),0,1);}
+ static void dial()throws Exception{send(Radio.TAP);settle();}
+ static boolean pick(String ch){boolean b=Station.choose(app,ch);Widget.draw(app,false);bury();return b;}
+ /** 앱이 통째로 죽음. 글로 남긴 것만 남는다 */
+ static void kill()throws Exception{java.lang.reflect.Field f=Station.class.getDeclaredField("ready");f.setAccessible(true);if(r!=null){Radio.stopped=true;r.onDestroy();r=null;}((Map<?,?>)f.get(null)).clear();}
+ static void voices()throws Exception{for(String ch:new String[]{"night","drive","space"}){Station.Ready q=Station.peek(ch);if(q!=null)for(Show.Talk t:q.show.talks)if(t.url!=null)MediaPlayer.dur.put("/v/"+t.url.substring(t.url.lastIndexOf('/')+1),(int)(t.sec*1000));}}
+ static String here(){Plan.Item x=r.plan.items.get(r.at);return r.ch+" "+r.show.date+" "+(r.plan.scene==null?r.at:x.no)+" "+x.kind+" "+x.label();}
+ static void same(String was,int pos,int slack,String s){ok(r.playing&&here().equals(was)&&r.pos()>=pos-slack&&r.pos()<=pos+900,s+": "+was+" "+pos+" → "+here()+" "+r.pos());}
+ static int sounding(){int c=0;for(MediaPlayer m:MediaPlayer.live)if(m.on())c++;return c;}
+ static void age(String ch,int min){Station.peek(ch).at-=min*60000L;}
+ public static void main(String[] z)throws Exception{
+  Random g=new Random(3);for(int i=0;i<400;i++){Song s=new Song();s.path=""+i;s.title="t"+i;s.artist="a"+i;s.bpm=55+g.nextInt(110);s.sec=180+g.nextInt(60);s.rms=-14;s.mood=Arrays.asList(Mood.KEYS.get(i%11));Library.songs.add(s);MediaPlayer.dur.put("song"+i,(int)(s.sec*1000));}
+  for(String ch:new String[]{"night","drive","space"})Station.load(app,ch);voices();kill();                 // 목소리 길이만 알아 둔다
+  // 채널을 누르면 위젯의 채널만 바뀐다
+  Widget.draw(app,true);ok(Widget.card.ch.equals("night"),"처음은 Night");
+  for(String ch:new String[]{"drive","space","now","night","drive"}){ok(pick(ch)&&Widget.card.ch.equals(ch)&&Station.channel(app).equals(ch)&&r==null&&Radio.me==null&&!Widget.card.air,"고르기만 "+ch);Station.glance(app);Widget.draw(app,false);ok(!Widget.card.title.isEmpty()&&!Widget.card.title.equals("RADIODIO"),"제목 "+Widget.card.title);System.out.println("고름 "+ch+" → "+Widget.card.title+" / "+Widget.card.sub);}
+  ok(!pick("drive"),"같은 채널은 그대로");
+  // 네 채널을 오가며 듣던 자리부터
+  Map<String,String> was=new HashMap<String,String>();Map<String,Integer> at=new HashMap<String,Integer>();
+  String[] turn={"drive","night","now","space"};
+  for(int lap=0;lap<4;lap++)for(String ch:turn){
+   pick(ch);ok(sounding()==0,"고르기만 하면 조용함");bury();dial();run(300);ok(r.playing&&r.ch.equals(ch)&&sounding()==1&&Widget.card.air&&Widget.card.ch.equals(ch),"재생 "+ch);
+   if(was.containsKey(ch))same(was.get(ch),at.get(ch),400,"듣던 자리 "+ch);else ok(r.at==0,"처음부터 "+ch);
+   run((3+lap*4)*60000L+7000*lap);was.put(ch,here());at.put(ch,r.pos());
+   if(lap%2==1){dial();ok(!r.playing&&sounding()==0&&!Widget.card.air,"다이얼로 멈춤");dial();same(was.get(ch),at.get(ch),400,"다이얼로 다시");was.put(ch,here());at.put(ch,r.pos());}
+   ok(!pick(ch)&&r.playing,"듣는 채널을 또 눌러도 그대로 나옴");}
+  System.out.println("네 채널을 네 바퀴 오가며 이어 듣기: "+was);
+  // 재생을 누르고 소리가 나기도 전에 마음을 바꿔도 자리를 잃지 않는다
+  for(String ch:new String[]{"drive","night"}){String o=ch=="drive"?"night":"drive";pick("now");bury();pick(ch);send(Radio.TAP);Thread.sleep(40);for(int i=0;i<2;i++)Handler.step(Handler.now);pick(o);bury();pick(ch);dial();run(300);same(was.get(ch),at.get(ch),400,"서둘러 바꿈 "+ch);was.put(ch,here());at.put(ch,r.pos());}
+  // 앱이 죽은 뒤에도
+  for(String ch:turn){pick(ch);bury();dial();run(4*60000L);String w=here();int p=r.pos();kill();Widget.draw(app,true);ok(Widget.card.ch.equals(ch)&&!Widget.card.air,"죽은 뒤 위젯 "+ch);dial();run(300);same(w,p,5600,"죽은 뒤 이어 듣기 "+ch);was.put(ch,here());at.put(ch,r.pos());}
+  // 인터넷이 끊겨도 짜 둔 순서가 있으면 이어서, 앱까지 죽었으면 까닭을 보이고, 다른 채널을 고르면 지운다
+  pick("night");bury();dial();run(60000);String w=here();int p=r.pos();pick("drive");bury();age("night",50);Net.off=true;pick("night");dial();run(300);same(w,p,400,"인터넷 없이");
+  kill();dial();run(30000);ok(Radio.stopped&&Widget.card.sub.contains("인터넷"),"까닭 "+Widget.card.sub);pick("drive");ok(Radio.trouble.isEmpty()&&!Widget.card.sub.contains("인터넷"),"까닭을 지움");Net.off=false;kill();pick("night");dial();run(300);same(w,p,5600,"다시 이어짐");
+  // 어젯밤 회를 다 들었고 앱은 살아 있는데, 그 사이 새 회가 올라왔으면 새 회
+  kill();Context.prefs.get("spot").edit().remove("night").apply();String today=Station.day(System.currentTimeMillis()-5*3600000L);Net.newest=Station.day(System.currentTimeMillis()-29*3600000L);dial();run(100*60000L);ok(Radio.stopped,"끝까지");String old=Station.peek("night").show.date;ok(old.equals(Net.newest),"어제 회 "+old);bury();age("night",600);Net.newest=null;Station.glance(app);Widget.draw(app,false);String t=Widget.card.title;dial();run(300);ok(r.playing&&r.show.date.compareTo(old)>0&&r.show.title.equals(t)&&r.at==0,"새 회 "+old+" → "+r.show.date+" "+t);System.out.println("새 회: "+old+" → "+r.show.date+" "+t);
+  // Now는 30분이 지났으면 새 곡부터(작가 결정), 그 안이면 듣던 곡
+  pick("now");bury();dial();run(6*60000L);w=here();pick("drive");bury();age("now",40);SharedPreferences sp=Context.prefs.get("spot");String x=sp.getString("now","");String[] f=x.split("\t",3);sp.edit().putString("now",f[0]+"\t"+(Long.parseLong(f[1])-40*60000L)+"\t"+f[2]).apply();pick("now");dial();run(300);ok(r.playing&&r.at==0&&!here().equals(w),"Now 40분 뒤 "+w+" → "+here());
+  System.out.println("위젯 시험 "+n+"항목 통과");System.exit(0);}}

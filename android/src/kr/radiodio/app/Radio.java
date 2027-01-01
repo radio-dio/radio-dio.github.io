@@ -96,12 +96,21 @@ public final class Radio extends Service {
         if (IDLE.equals(a)) { idle(); return START_NOT_STICKY; }
         if (PLAY.equals(a)) begin(i.getStringExtra("ch"), i.getIntExtra("at", -1));
         else if (loading) { }
-        else if (plan == null && TAP.equals(a)) { Rec.add("위젯에서 재생"); begin(Station.channel(this), -1); }
+        else if (plan == null && TAP.equals(a)) { Rec.add("위젯에서 재생"); tap(); }
         else if (plan == null) end("남은 방송 없음");
         else if (TOGGLE.equals(a) || TAP.equals(a)) { if (playing) pause("단추"); else resume(); }
         else if (NEXT.equals(a)) skip(1);
         else if (PREV.equals(a)) back();
         return START_NOT_STICKY;
+    }
+
+    /** 위젯의 다이얼. 앱을 열지 않았으니 새 회와 듣던 자리를 여기서 본다 */
+    private void tap() {
+        String c = Station.channel(this);
+        if (Station.recent(c)) { begin(c, -1); return; }
+        reset();
+        ch = c;
+        prepareShow(-1, 0);
     }
 
     private void begin(String c, final int start) {
@@ -137,6 +146,8 @@ public final class Radio extends Service {
                 if (t != token || gone) return;
                 boolean empty = got != null && !ch.equals("now") && got.show.voiced() == 0;
                 if (got != null && !empty && !got.plan.items.isEmpty()) { take(got, start); return; }
+                Station.Ready old = got == null ? Station.peek(ch) : null;            // 인터넷이 끊겼어도 전에 짠 순서가 있으면 그것으로
+                if (old != null && old.plan != null && !old.plan.items.isEmpty()) { Rec.add("새로 부르지 못함(" + no + ") · 전에 짠 순서로"); take(old, start); return; }
                 String w = got == null ? "불러오지 못함(" + no + ")"  : empty ? "목소리가 아직 없음" : "틀 것이 없음";
                 Rec.add(w + " · " + (turn + 1) + "번째");
                 if (turn < 2) {
@@ -447,7 +458,7 @@ public final class Radio extends Service {
     void end(String why) {
         if (gone) return;
         if (why.equals("끝") || why.equals("하는 일 바꿈") || why.equals("다른 회를 고름")) Station.forget(this, ch);
-        else if (plan != null && show != null && at >= 0) Station.hold(this, ch, show, plan, spot(), cur != null && cur.i == at && !cur.done ? pos() : 0);
+        else if (plan != null && show != null && at >= 0) Station.hold(this, ch, show, plan, spot(), cur == null && seekAt == at ? seekMs : cur != null && cur.i == at && !cur.done ? pos() : 0);     // 이어 틀기 전에 닫혀도 듣던 자리는 그대로
         gone = true;
         Rec.add("방송 끝(" + why + ")" + (began > 0 ? " · " + (System.currentTimeMillis() - began) / 60000 + "분" : ""));
         stopForeground(true);

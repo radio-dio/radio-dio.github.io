@@ -75,7 +75,6 @@ public final class MainActivity extends Activity implements Radio.Ui {
         if (Intent.ACTION_SEND.equals(i.getAction())) { Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM); i.setAction(null); if (u != null) receive(u); return; }
         String c = i.getStringExtra("ch");
         if (c == null) return;
-        if (i.getBooleanExtra("turn", false) && Radio.me != null && !c.equals(Radio.me.ch)) Radio.me.end("채널 바꿈");     // 위젯의 채널은 앱 안의 채널 단추와 같다
         if (!c.equals(ch)) { ch = c; startAt = -1; Station.prefs(this).edit().putString("ch", c).apply(); build(); }
         i.removeExtra("ch");
     }
@@ -83,12 +82,21 @@ public final class MainActivity extends Activity implements Radio.Ui {
     @Override protected void onResume() {
         super.onResume();
         front = true; Radio.ui = this;
-        if (Radio.me != null && Radio.me.plan != null && !ch.equals(Radio.me.ch)) { ch = Radio.me.ch; build(); }
+        follow();
         boolean m = Library.allowed(this), n = checkSelfPermission(NOTE) == PackageManager.PERMISSION_GRANTED;
         boolean asked = Station.prefs(this).getBoolean("asked", false);
         Rec.add("앱 엶 · 음악 허용 " + (m ? "됨" : "안 됨") + " · 알림 허용 " + (n ? "됨" : "안 됨") + " · " + Buzz.about(this));
         if ((!m || !n) && !asked) { Station.prefs(this).edit().putBoolean("asked", true).apply(); requestPermissions(new String[]{Library.ALLOW, NOTE}, 1); }
         load(); changed(); measure(); tag();
+    }
+
+    /** 앱 밖(위젯)에서 바뀐 채널을 따라간다. 바뀌었으면 true */
+    private boolean follow() {
+        String c = Radio.me != null && Radio.me.plan != null ? Radio.me.ch : Station.channel(this);
+        if (c.equals(ch)) return false;
+        ch = c; startAt = -1; aimed = -1;
+        build();
+        return true;
     }
 
     @Override protected void onPause() { super.onPause(); front = false; saveKey(); run++; if (Radio.ui == this) Radio.ui = null; }
@@ -634,6 +642,7 @@ public final class MainActivity extends Activity implements Radio.Ui {
     @Override public void changed() {
         Widget.draw(this, false);
         if (!front || dial == null) return;
+        if (follow()) { load(); return; }                     // 팝업이나 화면 나누기로 앱과 위젯이 함께 보일 때
         if (!Radio.trouble.isEmpty()) { String t = Radio.trouble; Radio.trouble = ""; tell(t); return; }
         if (counts != null) counts.setText(countText());
         Radio r = mine() ? Radio.me : null;
