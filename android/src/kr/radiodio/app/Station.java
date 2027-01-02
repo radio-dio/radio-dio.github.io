@@ -178,7 +178,7 @@ final class Station {
         Ready p = peek(k.ch);
         k.plan = r != null && r.plan != null ? r.plan : p == null ? null : p.plan;
         if (r != null) {
-            k.air = r.playing; k.at = r.plan == null ? -1 : r.at;
+            k.air = r.playing; k.at = r.plan != null ? r.at : p == null ? -1 : Math.max(0, p.resume);
             Plan.Item x = r.plan == null || r.at < 0 || r.at >= r.plan.items.size() ? null : r.plan.items.get(r.at);
             if (x != null && x.kind == Plan.SIG && x.open && r.plan.items.size() > 1) x = r.plan.items.get(1);
             if (x == null) { k.title = r.state.isEmpty() ? "RADIODIO" : r.state; return k; }

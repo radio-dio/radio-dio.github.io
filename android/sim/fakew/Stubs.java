@@ -9,6 +9,7 @@ class Net{static volatile boolean off;static volatile String newest;static int a
   if(newest!=null&&f.endsWith("index.json")){org.json.JSONArray a=new org.json.JSONArray(s),b=new org.json.JSONArray();for(int i=0;i<a.length();i++)if(a.getJSONObject(i).getString("date").compareTo(newest)<=0)b.put(a.getJSONObject(i));return b.toString();}return s;}
  static File voice(Context c,String u)throws IOException{return new File("/v/"+u.substring(u.lastIndexOf('/')+1));}}
 class Weather{static String sky="rain";static void refresh(Context c){}}
-class Widget{static int drawn;static Face.Card card;static void draw(Context c,boolean f){drawn++;card=Station.card(c);}}
+/** 그릴 때마다 무엇을 그렸는지 모두 남긴다(잠깐 스치는 화면까지 보려고) */
+class Widget{static int drawn;static Face.Card card;static final List<Face.Card> all=new ArrayList<Face.Card>();static void draw(Context c,boolean f){drawn++;card=Station.card(c);all.add(card);}}
 class Hush{static int ms(String p,double s){return 0;}}
 class R{static class raw{static final int night_open=1,night_close=2,drive_open=3,drive_close=4;}}

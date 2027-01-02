@@ -65,6 +65,7 @@ public final class Radio extends Service {
 
     @Override public void onCreate() {
         Rec.init(this);
+        ch = Station.channel(this);                           // 위젯과 알림이 처음부터 고른 채널로 보이게
         me = this;
         am = (AudioManager) getSystemService(AUDIO_SERVICE);
         lock = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "radiodio:air");
@@ -108,14 +109,12 @@ public final class Radio extends Service {
     private void tap() {
         String c = Station.channel(this);
         if (Station.recent(c)) { begin(c, -1); return; }
-        reset();
-        ch = c;
+        reset(c);
         prepareShow(-1, 0);
     }
 
     private void begin(String c, final int start) {
-        reset();
-        ch = c;
+        reset(c);
         final int t = token;
         final Station.Ready r = Station.peek(c);
         if (r != null && r.plan != null && !r.plan.items.isEmpty()) loader.execute(new Runnable() { @Override public void run() {
@@ -125,12 +124,13 @@ public final class Radio extends Service {
         else prepareShow(start, 0);
     }
 
-    private void reset() {
+    private void reset(String c) {
         token++;
         h.removeCallbacks(tick);
         free(cur); free(nxt); free(tail);
         cur = nxt = tail = null;
         plan = null; show = null; at = -1; playing = false; fails = 0;
+        ch = c;                                               // say()가 화면과 위젯을 그리기 전에
         loading = true; trouble = "";
         lock.acquire(150 * 60000L);
         say("방송을 준비하고 있어요");
