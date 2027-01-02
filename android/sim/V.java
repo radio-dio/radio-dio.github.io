@@ -1,4 +1,5 @@
 package kr.radiodio.app; import android.os.*; import android.media.*; import android.content.*; import java.util.*;
+@SuppressWarnings("unchecked")
 /** 위젯만으로 듣기. 채널·이어 듣기(Station, Spot)와 재생(Radio)은 앱의 것 그대로 */
 public class V{static int n;static Radio r;static final Context app=new Context();
  static void ok(boolean b,String s){if(!b){for(String l:Rec.log.subList(Math.max(0,Rec.log.size()-25),Rec.log.size()))System.out.println(l);System.out.println("실패: "+s);System.exit(1);}n++;}
@@ -48,4 +49,12 @@ public class V{static int n;static Radio r;static final Context app=new Context(
   kill();Context.prefs.get("spot").edit().remove("night").apply();String today=Station.day(System.currentTimeMillis()-5*3600000L);Net.newest=Show.past(Net.text(Show.indexUrl("night")),"night",today,"2000-01-01").get(1)[0];dial();run(100*60000L);ok(Radio.stopped,"끝까지");String old=Station.peek("night").show.date;ok(old.equals(Net.newest),"어제 회 "+old);bury();age("night",600);Net.newest=null;Station.glance(app);Widget.draw(app,false);String t=Widget.card.title;dial();run(300);ok(r.playing&&r.show.date.compareTo(old)>0&&r.show.title.equals(t)&&r.at==0,"새 회 "+old+" → "+r.show.date+" "+t);System.out.println("새 회: "+old+" → "+r.show.date+" "+t);
   // Now는 30분이 지났으면 새 곡부터(작가 결정), 그 안이면 듣던 곡
   pick("now");bury();dial();run(6*60000L);w=here();pick("drive");bury();age("now",40);SharedPreferences sp=Context.prefs.get("spot");String x=sp.getString("now","");String[] f=x.split("\t",3);sp.edit().putString("now",f[0]+"\t"+(Long.parseLong(f[1])-40*60000L)+"\t"+f[2]).apply();pick("now");dial();run(300);ok(r.playing&&r.at==0&&!here().equals(w),"Now 40분 뒤 "+w+" → "+here());
+  // 듣던 글을 사이트에서 다시 읽혀 올렸으면: 5분 안에는 받아 둔 것, 그 뒤에는 새 목소리를 그 글의 처음부터(작가가 발견, 1.17)
+  java.lang.reflect.Field gf=Station.class.getDeclaredField("got");gf.setAccessible(true);Map<String,Long> got=(Map<String,Long>)gf.get(null);
+  pick("space");bury();Context.prefs.get("spot").edit().remove("space").apply();kill();dial();run(4*60000L);ok(r.plan.items.get(r.at).kind==Plan.TALK&&r.pos()>100000,"글을 듣는 중 "+here());
+  Show.Talk tk=r.plan.items.get(r.at).talk;String id=tk.key,hash=tk.url.substring(tk.url.indexOf("?v=")+3);w=here();p=r.pos();pick("drive");bury();Net.again=new String[]{hash,"again"};
+  for(Map.Entry<String,Long> e:got.entrySet())e.setValue(System.currentTimeMillis());age("space",50);pick("space");dial();run(300);same(w,p,400,"방금 받은 글은 그대로");p=r.pos();pick("drive");bury();
+  MediaPlayer.dur.put("/v/"+id+".mp3?v=again",900000);for(Map.Entry<String,Long> e:got.entrySet())e.setValue(System.currentTimeMillis()-Station.KEEP-1);Net.off=true;
+  Show.Talk keep=null;{java.lang.reflect.Method m=Station.class.getDeclaredMethod("talk",Space.Entry.class);m.setAccessible(true);Space.Entry en=new Space.Entry();en.id=id;en.date=id;en.stop=tk.stop;keep=(Show.Talk)m.invoke(null,en);}ok(keep!=null&&keep.url.endsWith(hash),"인터넷이 끊겼으면 받아 둔 글");Net.off=false;
+  age("space",50);pick("space");dial();run(300);ok(r.playing&&here().equals(w)&&r.plan.items.get(r.at).talk.url.endsWith("?v=again")&&r.pos()<=900,"바뀐 글은 새 목소리로 처음부터 "+here()+" "+r.pos());System.out.println("다시 읽힌 글: "+w+" "+p+" → "+r.plan.items.get(r.at).talk.url+" "+r.pos());Net.again=null;
   System.out.println("위젯 시험 "+n+"항목 통과");System.exit(0);}}

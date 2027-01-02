@@ -20,13 +20,16 @@ final class Spot {
 
     private static String flat(String s) { return s == null ? "" : s.replaceAll("[\t\r\n]", " "); }
 
+    /** 목소리 파일의 이름. 다시 만든 목소리는 이름이 다르다 */
+    private static String mark(Show.Talk t) { return t.url == null ? "" : flat(t.url.substring(t.url.lastIndexOf('/') + 1)); }
+
     static String write(Show show, Plan p, int at, int ms, long now) {
         int from = p.scene == null ? 0 : Math.max(0, at - 4);           // Now는 끝없이 늘어나므로 지난 네 곡까지만
         StringBuilder b = new StringBuilder("1\t").append(now).append('\t').append(show.date).append('\t').append(at - from).append('\t').append(ms).append('\t').append(flat(p.scene)).append('\t').append(flat(p.sky));
         for (Show.Talk t : show.talks) b.append('\t').append(t.key);
         for (int i = from; i < p.items.size(); i++) {
             Plan.Item x = p.items.get(i);
-            if (x.kind == Plan.TALK) b.append("\nt\t").append(x.talk.key);
+            if (x.kind == Plan.TALK) b.append("\nt\t").append(x.talk.key).append('\t').append(mark(x.talk));
             else if (x.kind == Plan.SIG) b.append("\ng\t").append(x.open ? 1 : 0);
             else b.append("\ns\t").append(flat(x.song.path)).append('\t').append(x.no).append('\t').append(x.step).append('\t').append(x.slow ? 1 : 0).append('\t').append(x.last ? 1 : 0);
         }
@@ -57,8 +60,9 @@ final class Spot {
         try {
             for (int i = 0; i < rows.size(); i++) {
                 String[] a = rows.get(i);
+                boolean same = true;                                    // 그 사이 목소리가 바뀐 글은 그 글의 처음부터
                 Plan.Item x = new Plan.Item();
-                if (a[0].equals("t")) { x.kind = Plan.TALK; for (Show.Talk t : show.talks) if (t.key.equals(a[1]) && t.url != null) x.talk = t; if (x.talk == null) continue; }
+                if (a[0].equals("t")) { x.kind = Plan.TALK; for (Show.Talk t : show.talks) if (t.key.equals(a[1]) && t.url != null) x.talk = t; if (x.talk == null) continue; same = a.length < 3 || a[2].equals(mark(x.talk)); }
                 else if (a[0].equals("g")) { x.kind = Plan.SIG; x.open = a[1].equals("1"); }
                 else {
                     song++;
@@ -67,7 +71,7 @@ final class Spot {
                     x.no = Integer.parseInt(a[2]); x.step = Integer.parseInt(a[3]); x.slow = a[4].equals("1"); x.last = a[5].equals("1");
                     p.songs = Math.max(p.songs, x.no); p.used.add(x.song.path);
                 }
-                if (i >= at && first < 0) { first = p.items.size(); start[1] = i == at ? ms : 0; }
+                if (i >= at && first < 0) { first = p.items.size(); start[1] = i == at && same ? ms : 0; }
                 p.items.add(x);
             }
         } catch (RuntimeException e) { return null; }

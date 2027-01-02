@@ -940,8 +940,10 @@ function saveSpot() {
   spotSaved = Date.now();
   const at = st.loaded === st.i ? Math.floor(audio.currentTime || 0) : 0;
   store.set('spot-' + CH, JSON.stringify({v: 5, ch: CH, date: EP.date, len: $('len').value, tempo: $('tempo').value, i: st.i, at, when: Date.now(),
-    items: prog.map(x => x.kind === 'talk' ? ['t', x.key] : x.kind === 'sig' ? ['g', x.w] : ['s', x.t.sample ? '#' + x.t.file : x.t.key, x.mood, x.step ?? null, x.last ? 1 : 0])}));
+    items: prog.map(x => x.kind === 'talk' ? ['t', x.key, voiceMark(x)] : x.kind === 'sig' ? ['g', x.w] : ['s', x.t.sample ? '#' + x.t.file : x.t.key, x.mood, x.step ?? null, x.last ? 1 : 0])}));
 }
+// 목소리 파일의 이름. 다시 만든 목소리는 이름이 달라서, 듣던 자리가 그 글이면 처음부터 튼다
+function voiceMark(x) { const u = x.url || (TALK[x.key] || {}).url || ''; return u.startsWith('blob:') ? '' : u.slice(u.lastIndexOf('/') + 1); }
 const clearSpot = () => store.set('spot-' + CH, '');
 function spotProgram() {      // 남긴 순서를 지금 곡들로 되살림. 곡 하나라도 없으면 null
   let sp; try { sp = JSON.parse(store.get('spot-' + CH) || store.get('spot') || 'null'); } catch (e) { return null; }   // 'spot': 채널마다 나누기 전
@@ -949,7 +951,11 @@ function spotProgram() {      // 남긴 순서를 지금 곡들로 되살림. �
   const byKey = new Map(mine.map(t => [t.key, t])), p = [];
   let n = 0;
   for (const [k, key, mood, step, last] of sp.items) {
-    if (k === 't') { if (!TALK[key]) return null; p.push({kind: 'talk', key, ...TALK[key]}); continue; }
+    if (k === 't') {
+      if (!TALK[key]) return null;
+      if (mood && p.length === sp.i && voiceMark({key}) && mood !== voiceMark({key})) sp.at = 0;
+      p.push({kind: 'talk', key, ...TALK[key]}); continue;
+    }
     if (k === 'g') { p.push(sigItem(key)); continue; }
     const t = String(key).startsWith('#') ? SAMPLE.find(x => x.file === key.slice(1)) : byKey.get(key);
     if (!t || (!t.sample && !t.fh && !t.url)) return null;
@@ -1589,6 +1595,7 @@ async function restoreVoices() {        // 전에 만든 목소리가 있으면 
 const LM = window.__lm || 'https://literarymorning.github.io/';
 const READ_IN = 16.3, READ_OUT = 21;                 // 낭독 파일 앞뒤에 붙은 시그널의 길이(문장 밝히기를 맞추려고)
 const essays = {};                                   // id → 이야기 꼭지
+const ESSAY_KEEP = 5 * 60000;                        // 사이트에서 글을 다시 읽혀 올릴 수 있어서, 받은 지 오래된 것은 다시 받아 본다(앱의 Station.talk와 같음)
 let heard = {}; try { heard = JSON.parse(store.get('heard') || '{}'); } catch (e) {}
 function markHeard(key) { heard[key] = Date.now(); store.set('heard', JSON.stringify(heard)); }
 // 듣는 차례: 고른 글 → 듣던 연재의 다음 편 → 안 들은 글(최신부터) → 들은 지 오래된 글. 연재는 첫 편부터 이어서
@@ -1605,13 +1612,17 @@ function spaceOrder(lead) {
   return rows.flatMap(r => r.list.slice(0, r.cut)).concat(rows.flatMap(r => r.list.slice(r.cut))).map(e => e.id);
 }
 async function loadEssay(id) {
-  if (essays[id]) return essays[id];
-  const it = INDEX.find(x => x.id === id); if (!it) return null;
-  const r = await fetch(`${LM}${it.who ? 'authors' : 'essays'}/${it.date}.json`, {cache: 'no-cache'});
-  if (!r.ok) throw new Error(r.status);
-  const e = await r.json();
-  if (!e.audio || !e.audio.url || !e.readAloud) return null;      // 아직 낭독이 없는 글
-  return essays[id] = {key: id, remote: true, read: true, stop: it.corner, title: e.title, link: `${LM}#${it.who ? 'author' : 'essay'}-${it.date}`,
+  const old = essays[id];
+  if (old && Date.now() - old.got < ESSAY_KEEP) return old;
+  const it = INDEX.find(x => x.id === id); if (!it) return old || null;
+  let e;
+  try {
+    const r = await fetch(`${LM}${it.who ? 'authors' : 'essays'}/${it.date}.json`, {cache: 'no-cache'});
+    if (!r.ok) throw new Error(r.status);
+    e = await r.json();
+  } catch (err) { if (old) return old; throw err; }                // 인터넷이 끊겼으면 받아 둔 것으로
+  if (!e.audio || !e.audio.url || !e.readAloud) return old || null;      // 아직 낭독이 없는 글
+  return essays[id] = {key: id, got: Date.now(), remote: true, read: true, stop: it.corner, title: e.title, link: `${LM}#${it.who ? 'author' : 'essay'}-${it.date}`,
     url: `${LM}${e.audio.url}?v=${e.audio.hash || ''}`, dur: e.audio.seconds, paras: e.readAloud.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean)};
 }
 let spaceJob = 0;

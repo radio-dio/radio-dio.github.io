@@ -16,6 +16,9 @@ public class T {
     }
     static void name(String path, String t, String a, String title, String artist) { String[] r = Names.of(path, t, a); ok(r[0].equals(title) && r[1].equals(artist), path + " → " + Arrays.toString(r)); }
 
+    /** 새 글이 올라와도 시험이 어긋나지 않게 12월 27일까지의 목록만 */
+    static List<Space.Entry> till(List<Space.Entry> l) { List<Space.Entry> o = new ArrayList<Space.Entry>(); for (Space.Entry e : l) if (e.date.compareTo("2026-12-28") < 0) o.add(e); return o; }
+
     public static void main(String[] z) throws Exception {
         name("/m/Air Supply/All Out of Love.mp3", "다른 곡", "Air Supply", "All Out of Love", "Air Supply");
         name("/m/01. 김광석 - 거리에서.mp3", "", "", "거리에서", "김광석");
@@ -120,9 +123,14 @@ public class T {
         List<Song> fewer = new ArrayList<Song>(all); fewer.remove(sp0.items.get(cut).song);
         Plan sp2 = Spot.read(wr, 6000L).plan(night, fewer, at0); ok(sp2.items.size() == sp0.items.size() - 1 && at0[0] == cut && at0[1] == 0, "듣던 곡을 지웠으면 다음부터");
         ok(Spot.read(wr, 6000L).plan(night, new ArrayList<Song>(), at0) == null, "곡을 못 읽으면 되살리지 않음");
+        int nth = 0; while (sp0.items.get(nth).kind != Plan.TALK) nth++;                 // 듣던 글의 목소리를 다시 만들었으면 그 글의 처음부터
+        String wt2 = Spot.write(night, sp0, nth, 61000, 5000L); Show.Talk read0 = sp0.items.get(nth).talk; String was = read0.url;
+        Spot.read(wt2, 6000L).plan(night, all, at0); ok(at0[0] == nth && at0[1] == 61000, "같은 목소리면 듣던 자리");
+        read0.url = was + "x"; Spot.read(wt2, 6000L).plan(night, all, at0); ok(at0[0] == nth && at0[1] == 0, "다시 만든 목소리면 처음부터");
+        Spot.read(wt2.replaceAll("(?m)^(t\t[^\t]+)\t.*$", "$1"), 6000L).plan(night, all, at0); ok(at0[1] == 61000, "1.16이 남긴 자리도 읽음"); read0.url = was;
         // Space
         String LM = "../literarymorning/literarymorning.github.io/";
-        List<Space.Entry> ix2 = Space.index(read(LM + "essays.json")); Map<String, Long> hd = new HashMap<String, Long>();
+        List<Space.Entry> ix2 = till(Space.index(read(LM + "essays.json"))); Map<String, Long> hd = new HashMap<String, Long>();
         List<Space.Entry> od = Space.order(ix2, hd, null);
         ok(od.size() == ix2.size() && od.get(0).date.equals("2026-12-26") && od.get(2).date.equals("2026-12-15") && od.get(4).date.equals("2026-12-19"), "최신부터, 연재는 첫 편부터");
         hd.put("2026-12-15", 5L); od = Space.order(ix2, hd, null); ok(od.get(0).date.equals("2026-12-17") && od.get(1).date.equals("2026-12-19") && od.get(od.size() - 1).date.equals("2026-12-15"), "듣던 연재의 다음 편");
@@ -134,7 +142,7 @@ public class T {
         ok(line(Plan.of(sp, new ArrayList<Song>(), 1, 60, none, now)).equals("2026-12-26 2026-12-22"), "곡 없는 낭독");
         ok(Show.past(read(E + "night/index.json"), "night", "2026-12-26", "2026-12-06").size() == 4, "지난 회 " + Show.past(read(E + "night/index.json"), "night", "2026-12-26", "2026-12-06").size());
         // Lit: 공간 글과 작가론이 한 차례에
-        List<Space.Entry> lit = Space.index(read(LM + "essays.json"), read(LM + "authors.json")); int whos = 0; for (Space.Entry e : lit) if (e.who) whos++;
+        List<Space.Entry> lit = till(Space.index(read(LM + "essays.json"), read(LM + "authors.json"))); int whos = 0; for (Space.Entry e : lit) if (e.who) whos++;
         ok(whos >= 2 && lit.size() == ix2.size() + whos, "두 목록을 합침");
         List<Space.Entry> lt0 = Space.order(lit, new HashMap<String, Long>(), "author-2026-12-20"); ok(lt0.get(0).who && lt0.get(0).id.equals("author-2026-12-20") && lt0.get(0).stop.equals("도로시 파커") && lt0.get(0).path().equals("authors/2026-12-20.json"), "고른 작가부터");
         Map<String, Long> h1 = new HashMap<String, Long>(); for (Space.Entry e : lit) if (e.who) h1.put(e.id, 9L); ok(!Space.order(lit, h1, null).get(0).who, "들은 작가론은 뒤로");

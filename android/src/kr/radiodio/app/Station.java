@@ -21,6 +21,9 @@ final class Station {
     /** List에서 고른 지난 회. 앱을 새로 켜면 오늘 회로 돌아온다 */
     static final Map<String, String> want = new HashMap<String, String>();
     private static final Map<String, Show.Talk> essays = new HashMap<String, Show.Talk>();
+    /** 글을 받은 때. 사이트에서 글을 다시 읽혀 올릴 수 있어서, 오래된 것은 다시 받아 본다 */
+    private static final Map<String, Long> got = new HashMap<String, Long>();
+    static final long KEEP = 5 * 60000L;
 
     private static final Map<String, Ready> ready = new HashMap<String, Ready>();
 
@@ -134,10 +137,16 @@ final class Station {
 
     /** 아직 낭독이 없는 글은 null */
     private static Show.Talk talk(Space.Entry e) throws Exception {
-        Show.Talk t;
-        synchronized (essays) { t = essays.get(e.id); }
-        if (t == null) { String x = Net.text(Space.SITE + e.path()); t = x == null ? null : Space.talk(e, x); if (t != null) synchronized (essays) { essays.put(e.id, t); } }
-        return t;
+        Show.Talk t; Long at;
+        synchronized (essays) { t = essays.get(e.id); at = got.get(e.id); }
+        if (t != null && System.currentTimeMillis() - at < KEEP) return t;
+        Show.Talk n;
+        try { String x = Net.text(Space.SITE + e.path()); n = x == null ? null : Space.talk(e, x); }
+        catch (Exception x) { if (t == null) throw x; return t; }        // 인터넷이 끊겼으면 받아 둔 것으로
+        if (n == null) return t;
+        if (t != null && !n.url.equals(t.url)) Rec.add("낭독이 바뀜 " + e.id);
+        synchronized (essays) { essays.put(e.id, n); got.put(e.id, System.currentTimeMillis()); }
+        return n;
     }
 
     /* ---------- 홈 화면 위젯 ---------- */
